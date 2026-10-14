@@ -1,0 +1,386 @@
+.progress-shimmer {
+  background: linear-gradient(90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.6) 30%,
+      rgba(255, 255, 255, 0.8) 50%,
+      rgba(255, 255, 255, 0.6) 70%,
+      transparent 100%);
+  background-size: 300% 100%;
+  width: 100%;
+  height: 100%;
+  animation: shimmer-slide 2.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes shimmer-slide {
+  0% {
+    background-position: -300% 0;
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 1;
+  }
+
+  100% {
+    background-position: 300% 0;
+    opacity: 0;
+  }
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 100 900;
+  src: url('./assets/font/Montserrat/Montserrat-VariableFont_wght.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  font-style: italic;
+  font-weight: 100 900;
+  src: url('./assets/font/Montserrat/Montserrat-Italic-VariableFont_wght.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'bundled-minecraft-font-mrapp';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('https://cdn-raw.modrinth.com/fonts/minecraft/regular.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'bundled-minecraft-font-mrapp';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url('https://cdn-raw.modrinth.com/fonts/minecraft/italic.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'bundled-minecraft-font-mrapp';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('https://cdn-raw.modrinth.com/fonts/minecraft/bold.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'bundled-minecraft-font-mrapp';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 600;
+  src: url('https://cdn-raw.modrinth.com/fonts/minecraft/bold-italic.otf') format('opentype');
+}
+
+.font-minecraft {
+  font-family: 'bundled-minecraft-font-mrapp', monospace;
+}
+
+:root {
+  font-family: 'Montserrat', Inter, Avenir, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  color: #ffffff;
+  background-color: #0e0e10;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  min-height: 100vh;
+  background-color: #0e0e10 !important;
+}
+
+body {
+  margin: 0;
+  position: relative;
+  min-height: 100vh;
+  z-index: 0;
+  background-color: #0e0e10 !important;
+}
+
+/* ==========================================================================
+   Skins Manager Layout & Grid
+   ========================================================================== */
+
+.skin-layout {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 1.5rem !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+}
+
+@media (max-width: 1024px) {
+  .skin-layout {
+    flex-direction: column !important;
+    height: auto !important;
+    overflow-y: auto !important;
+  }
+}
+
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0.5rem;
+}
+
+.preview-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #0e0e10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preview-container canvas {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  outline: none !important;
+  border: none !important;
+}
+
+.skins-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.skin-card-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)) !important;
+  gap: 1rem !important;
+  width: 100% !important;
+}
+
+.skin-card {
+  aspect-ratio: 3 / 4;
+  position: relative;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  width: 100%;
+}
+
+.skin-button__image-parent {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform 0.5s;
+  place-items: stretch;
+}
+
+.skin-button__image-facing,
+.skin-button__image-away {
+  object-fit: contain;
+  object-position: center;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.with-shadow {
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
+}
+
+.nametag-bg {
+  background: rgba(26, 26, 29, 0.8);
+  box-shadow:
+    inset -0.5px -0.5px 0px rgba(0, 0, 0, 0.25),
+    inset 0.5px 0.5px 0px rgba(255, 255, 255, 0.075);
+}
+
+.magical-cape-transform {
+  width: 40px !important;
+  height: 64px !important;
+  aspect-ratio: 10 / 16 !important;
+  position: relative !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  display: block !important;
+}
+
+.magical-cape-transform img {
+  position: absolute !important;
+  image-rendering: pixelated !important;
+  width: 256px !important;
+  height: 128px !important;
+  left: -4px !important;
+  top: -4px !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+
+/* ==========================================================================
+   Instance Grid (Max 4 per line)
+   ========================================================================== */
+
+.stitch-instances-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+  gap: 1.5rem !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+@media (min-width: 1200px) {
+  .stitch-instances-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ==========================================================================
+   Stitch Bento & Hero (Instance View)
+   ========================================================================== */
+
+.stitch-bento-panel {
+  background: rgba(255, 255, 255, 0.07) !important;
+  backdrop-filter: blur(16px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.15) !important;
+  border-radius: 0.5rem !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 8px 32px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* SIN regla :hover a propósito: antes el hover cambiaba la sombra a una más grande
+   (0 12px 40px) y sin el brillo interior, un repintado innecesario de un panel enorme. */
+
+/* Encabezado de pestaña (Mods, Console, Packs, Screenshots) apilado ENCIMA de su panel.
+
+   Bug (reproducido midiendo la pantalla real con el cursor real; el renderizador, vía
+   DevTools, no lo muestra): al entrar el cursor en el panel de debajo (un contenedor
+   overflow-y-auto), la parte baja del encabezado se veía cubierta por una banda gris
+   más clara (+7 de luminancia) con un borde duro a media altura. Solo ocurre cuando LOS
+   DOS paneles llevan backdrop-filter y el de debajo se pinta después (orden del DOM):
+   quitar el backdrop-filter de cualquiera de los dos la elimina, y NO la eliminan quitar
+   la sombra de hover, el saturate(), el filtro de la portada, darle capa propia al
+   encabezado (translateZ/will-change), isolation, contain:paint ni el overflow de la tabla.
+   Sí la elimina pintar el encabezado POR ENCIMA de la tabla, que conserva el cristal y
+   no cambia nada a la vista. (clip-path también la quita pero recorta la sombra exterior.)
+   Hace falta posición para que z-index cuente. */
+.stitch-bento-toolbar {
+  position: relative;
+  z-index: 2;
+}
+
+.stitch-bento-field {
+  background: rgba(255, 255, 255, 0.11) !important;
+  backdrop-filter: blur(14px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.15) !important;
+  border-radius: 0.5rem !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075) !important;
+}
+
+.stitch-hero-banner {
+  position: relative !important;
+  border-radius: 0.5rem !important;
+  overflow: hidden !important;
+  background: rgba(19, 19, 21, 0.5) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+}
+
+.stitch-hero-play-btn {
+  background: #3e90ff !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.stitch-hero-play-btn:hover {
+  background: #2b7cee !important;
+  box-shadow: none !important;
+  transform: scale(1.02) !important;
+}
+
+.stitch-hero-play-btn:active {
+  transform: scale(0.97) !important;
+}
+
+/* Volume Slider Styling */
+.slider-container {
+  --slider-width: 100%;
+  --slider-height: 6px;
+  --slider-bg: rgba(255, 255, 255, 0.1);
+  --slider-border-radius: 999px;
+  --level-color: #3e90ff;
+  --level-transition-duration: .1s;
+  --icon-margin: 15px;
+  --icon-color: #8b91a0;
+  --icon-size: 20px;
+}
+
+.slider-wrapper {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.slider-wrapper .volume-icon {
+  display: inline-block;
+  vertical-align: top;
+  margin-right: var(--icon-margin);
+  color: var(--icon-color);
+  width: var(--icon-size);
+  height: auto;
+  transition: color 0.2s;
+}
+
+.slider-wrapper:hover .volume-icon {
+  color: #ffffff;
+}
+
+.slider-wrapper .level-input {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  width: var(--slider-width);
+  height: var(--slider-height);
+  background: var(--slider-bg);
+  overflow: hidden;
+  border-radius: var(--slider-border-radius);
+  transition: height var(--level-transition-duration), background 0.2s;
+  cursor: pointer;
+  outline: none;
+  padding: 0;
+  margin: 0;
+}
+
+.slider-wrapper .level-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+  border: none;
+  box-shadow: -100vw 0 0 100vw var(--level-color);
+}
+
+.slider-wrapper:hover .level-input {
+  height: calc(var(--slider-height) * 2);
+  background: rgba(255, 255, 255, 0.15);
+}

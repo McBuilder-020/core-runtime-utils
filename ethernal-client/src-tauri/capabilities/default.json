@@ -1,0 +1,56 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:default",
+    "process:allow-restart",
+    "opener:default",
+    "opener:allow-open-path",
+    "opener:allow-open-url",
+    "shell:allow-execute",
+    "shell:allow-spawn",
+    "core:app:allow-app-show",
+    "core:app:allow-app-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-minimize",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "core:window:allow-close",
+    "core:webview:allow-create-webview-window",
+    "core:webview:allow-webview-close",
+    "core:webview:allow-webview-show",
+    "core:webview:allow-webview-hide",
+    "dialog:allow-open",
+    "dialog:default",
+    "http:default",
+    {
+      "identifier": "http:allow-fetch",
+      "allow": [
+        {
+          "url": "https://api.ethernalstudios.com/*"
+        },
+        {
+          "url": "http://192.99.247.122:25476/*"
+        },
+        {
+          "url": "https://mc-heads.net/*"
+        },
+        {
+          "url": "https://minotar.net/*"
+        },
+        {
+          "url": "https://crafatar.com/*"
+        },
+        {
+          "url": "https://cdn.ethernalstudios.com/*"
+        }
+      ]
+    }
+  ]
+}

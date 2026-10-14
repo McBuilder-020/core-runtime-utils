@@ -1,0 +1,1396 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Ethernal Client — Unified Design System & Component Styles
+   ========================================================================== */
+
+/* Base & Typography Reset */
+* {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  background-color: #0e0e10;
+  color: #ffffff;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Custom Scrollbar for scrollable containers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   Glassmorphism Surfaces & Panels
+   ========================================================================== */
+
+.glass-panel {
+  background: rgba(19, 19, 21, 0.85);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.glass-panel-title {
+  background: rgba(26, 26, 29, 0.9);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+/* Al 96% esto era opaco de hecho, y su propio blur(32px) no pintaba nada.
+   Son paneles DENTRO del contenido del modal, no la carcasa, así que les toca
+   cristal. Se quedan bajos (4%) a propósito: los campos que van encima están
+   al 8% y necesitan sitio por arriba para distinguirse. */
+.glass-panel-modal {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 64px rgba(0, 0, 0, 0.7);
+}
+
+/* El fondo opaco `#131315 !important` anulaba su propio backdrop-filter: no
+   había nada translúcido que desenfocar. Ahora es cristal de verdad. */
+.glass-card {
+  background: rgba(255, 255, 255, 0.07) !important;
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 10px 30px rgba(0, 0, 0, 0.42);
+  transition: all 0.25s ease;
+}
+
+.glass-button {
+  background: rgba(255, 255, 255, 0.075);
+  border-radius: 0.5rem;
+  color: #ffffff;
+  padding: 8px 16px;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.glass-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.glass-input {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: #ffffff;
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.glass-input:focus {
+  border-color: #3e90ff;
+}
+
+.glass-modal {
+  background: rgba(20, 20, 23, 0.55);
+  backdrop-filter: blur(20px) saturate(1.1);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  border-radius: 0.5rem;
+  padding: 24px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+
+.glass-card-menu-open {
+  overflow: visible !important;
+  isolation: auto !important;
+}
+
+/* ==========================================================================
+   Instance View Sidebar & Content
+   ========================================================================== */
+
+.sidebar-glass {
+  background: rgba(255, 255, 255, 0.075);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.sidebar-button {
+  background: transparent;
+  border-radius: 0.5rem;
+  color: #8b91a0;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+}
+
+.sidebar-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.sidebar-button.active {
+  background: rgba(62, 144, 255, 0.15);
+  color: #3e90ff;
+  border-color: rgba(62, 144, 255, 0.3);
+}
+
+.sidebar-item-premium {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 0.5rem;
+  color: #8b91a0;
+  transition: all 0.2s ease;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.075);
+  cursor: pointer;
+}
+
+.sidebar-item-premium:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sidebar-item-premium.active {
+  color: #3e90ff;
+  background: rgba(62, 144, 255, 0.15);
+  border-color: rgba(62, 144, 255, 0.3);
+}
+
+.content-glass {
+  background: rgba(255, 255, 255, 0.065);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 16px 40px rgba(0, 0, 0, 0.4);
+}
+
+.play-button-hover {
+  transition: all 0.2s ease;
+}
+
+.play-button-large {
+  background: #3e90ff;
+  color: #ffffff;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.play-button-large:hover:not(:disabled) {
+  background: #2b7cee;
+  box-shadow: 0 8px 24px rgba(62, 144, 255, 0.3);
+}
+
+.panel-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 16px;
+}
+
+.glass-item-row {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 0.5rem;
+  transition: all 0.2s ease;
+}
+
+.glass-item-row:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.glass-tag {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 0.5rem;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   Mod Switches & Toggles
+   ========================================================================== */
+
+.mod-switch {
+  font-size: 10px;
+  position: relative;
+  display: inline-block;
+  width: 3.5em;
+  height: 2em;
+  flex-shrink: 0;
+}
+
+.mod-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.mod-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #3a3a40;
+  transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  border-radius: 1em;
+  outline: none;
+}
+
+.mod-slider:before {
+  position: absolute;
+  content: "";
+  height: 1.4em;
+  width: 1.4em;
+  left: 0.25em;
+  bottom: 0.2em;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.mod-switch input:checked + .mod-slider {
+  background: rgba(16, 185, 129, 0.45);
+}
+
+.mod-switch input:checked + .mod-slider:before {
+  transform: translateX(1.5em);
+  background: #10b981;
+}
+
+.mod-switch input:disabled + .mod-slider {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Liquid Glass Switches & Checkboxes
+   ========================================================================== */
+
+.liquid-glass-switch {
+  position: relative;
+  display: inline-block;
+  width: 48px;
+  height: 26px;
+  cursor: pointer;
+}
+
+.liquid-glass-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.liquid-glass-switch-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #1a1a1d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 13px;
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.liquid-glass-switch-slider:before {
+  position: absolute;
+  content: "";
+  height: 20px;
+  width: 20px;
+  left: 2px;
+  bottom: 2px;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.liquid-glass-switch input:checked + .liquid-glass-switch-slider {
+  background: #3e90ff;
+  border-color: #3e90ff;
+}
+
+.liquid-glass-switch input:checked + .liquid-glass-switch-slider:before {
+  transform: translateX(22px);
+  background: #ffffff;
+}
+
+.liquid-glass-checkbox-container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.liquid-glass-checkbox {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  overflow: hidden;
+  background: #1a1a1d;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.liquid-glass-checkbox-checked {
+  background: #3e90ff;
+  border-color: #3e90ff;
+}
+
+.liquid-glass-checkbox-checkmark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  opacity: 0;
+  transform: scale(0.5);
+  transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.liquid-glass-checkbox-checked .liquid-glass-checkbox-checkmark {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ==========================================================================
+   Liquid Glass Dropdown
+   ========================================================================== */
+
+/* Sin contorno: el estado abierto se marca subiendo el relleno, no pintando
+   un borde de color. Es la regla de §2.5 de design.md. */
+.liquid-glass-dropdown-button {
+  position: relative;
+  width: 100%;
+  min-height: 42px;
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(12px) saturate(1.5);
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  padding: 0 14px;
+}
+
+.liquid-glass-dropdown-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.liquid-glass-dropdown-button-open {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-glass-dropdown-button-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+}
+
+.liquid-glass-dropdown-button-text {
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.liquid-glass-dropdown-button-icon {
+  width: 16px;
+  height: 16px;
+  color: #8b91a0;
+  transition: transform 0.2s ease;
+}
+
+.liquid-glass-dropdown-button-icon-rotated {
+  transform: rotate(180deg);
+  color: #ffffff;
+}
+
+/* Cristal CON CUERPO. Un desplegable flota sobre el contenido, así que el
+   tinte va al 93%: el desenfoque se sigue viendo en los bordes pero el texto
+   de debajo ya no se traspasa. A 85% las listas largas se leían mal. */
+.liquid-glass-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: rgba(20, 20, 23, 0.93);
+  backdrop-filter: blur(40px) saturate(1.5);
+  -webkit-backdrop-filter: blur(40px) saturate(1.5);
+  border-radius: 0.5rem;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  z-index: 50;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.liquid-glass-dropdown-option {
+  padding: 8px 12px;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  color: #8b91a0;
+  font-size: 0.8125rem;
+}
+
+.liquid-glass-dropdown-option:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.liquid-glass-dropdown-option-selected {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.liquid-glass-dropdown-option-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   Memory Slider Component
+   ========================================================================== */
+
+.memory-slider-container {
+  background: #131315;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.5rem;
+  padding: 20px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.memory-slider-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: all 0.2s ease;
+}
+
+.memory-slider-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #3e90ff;
+  cursor: pointer;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+
+.memory-slider-range::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.memory-slider-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #3e90ff;
+  cursor: pointer;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* ==========================================================================
+   Preloader Styles & Animation
+   ========================================================================== */
+
+.preloader-overlay {
+  position: fixed;
+  inset: 0;
+  background: #0e0e10;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preloader-container {
+  text-align: center;
+  max-width: 360px;
+  padding: 2rem;
+}
+
+.preloader-spinner {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 1.5rem;
+  border: 3px solid rgba(255, 255, 255, 0.1);
+  border-top-color: #3e90ff;
+  border-radius: 50%;
+  animation: preloader-spin 1s linear infinite;
+}
+
+@keyframes preloader-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.preloader-progress {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+  margin: 1rem 0;
+}
+
+.preloader-progress-bar {
+  height: 100%;
+  background: #3e90ff;
+  border-radius: 2px;
+  width: 40%;
+  animation: preloader-progress-anim 1.5s ease-in-out infinite;
+}
+
+@keyframes preloader-progress-anim {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(50%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+/* ==========================================================================
+   Low Effects Mode for CPU Compositing (Linux / Virtualization)
+   ========================================================================== */
+
+
+/* ⚠️ NO añadir aquí `-webkit-backdrop-filter` a mano. Suena a que falta, pero
+   es justo lo que rompía el reseteo: si en el fuente están las dos propiedades,
+   Lightning CSS las colapsa y deja SOLO la prefijada — que no anula un
+   `backdrop-filter: blur(...) !important` (son propiedades distintas, no alias).
+   Escribiendo solo la estándar, el propio minificador añade la prefijada y
+   quedan las dos.
+   Esto tenía muerto `low-effects`, la salvaguarda del congelamiento de Linux de
+   0.9.58, desde que se escribió. Verificado en navegador: ahora el
+   `backdrop-filter` computado pasa a `none`. */
+html.low-effects [class*="backdrop-blur"],
+html.low-effects [class*="backdrop-blur"]::before,
+html.low-effects [class*="backdrop-blur"]::after,
+html.low-effects .glass-panel,
+html.low-effects .glass-panel-title,
+html.low-effects .glass-panel-modal,
+html.low-effects .glass-card,
+html.low-effects .g-surface,
+html.low-effects .g-raised,
+html.low-effects .sidebar-glass,
+html.low-effects .content-glass,
+html.low-effects .glass-modal,
+html.low-effects .stitch-bento-panel,
+html.low-effects .stitch-bento-field,
+html.low-effects .stitch-hero-banner,
+html.low-effects .liquid-glass-dropdown-button,
+html.low-effects .liquid-glass-dropdown-menu,
+html.low-effects [data-menu-id] {
+  backdrop-filter: none !important;
+}
+
+html.low-effects [class*="shadow-2xl"],
+html.low-effects [class*="drop-shadow"] {
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+/* La capa ambiental desaparece entera en compositing por CPU.
+   Su blur es un `filter`, no un `backdrop-filter`, así que la regla de arriba
+   no la tocaría — y un desenfoque de 38px a pantalla completa pintado por CPU
+   es justo lo que no queremos. Sin ella las superficies translúcidas caen
+   sobre el #0e0e10 sólido y siguen leyéndose bien, solo que sin refracción. */
+html.low-effects .app-ambient {
+  display: none !important;
+}
+
+/* ==========================================================================
+   Componentes no rediseñados — reposición en la paleta Dark Obsidian
+   --------------------------------------------------------------------------
+   MemorySlider, LiquidGlassCheckbox y JavaDropdown no se repintaron en el
+   rediseño, pero el CSS del que dependían sí se borró. Estas reglas devuelven
+   layout y estados a esos componentes usando los tokens de design.md, no los
+   gradientes morados/azules del tema anterior.
+   ========================================================================== */
+
+/* --- MemorySlider: raíl de doble handle (min/max) --------------------------- */
+
+.memory-slider-button {
+  background: #3e90ff;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  transition: background 0.2s ease;
+  cursor: pointer;
+}
+
+.memory-slider-button:hover {
+  background: #2b7cee;
+}
+
+.memory-slider-track {
+  position: relative;
+  height: 8px;
+  margin: 18px 0;
+  background: #1a1a1d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.memory-slider-active {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: #3e90ff;
+  border-radius: 999px;
+  pointer-events: none;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.memory-slider-handle {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #3e90ff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  transform: translateY(-50%);
+  cursor: grab;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  z-index: 2;
+}
+
+.memory-slider-handle-hover {
+  transform: translateY(-50%) scale(1.15);
+}
+
+.memory-slider-handle-dragging {
+  cursor: grabbing;
+  transform: translateY(-50%) scale(1.1);
+  box-shadow: 0 0 0 4px rgba(62, 144, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* Las partículas flotantes eran un adorno del tema glass anterior; el diseño
+   Dark Obsidian es minimalista, así que se ocultan en vez de reestilarlas. */
+.memory-slider-particles,
+.memory-slider-particle {
+  display: none;
+}
+
+.memory-slider-info-card {
+  background: #1a1a1d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.5rem;
+  padding: 14px;
+}
+
+.memory-slider-input {
+  background: #131315;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.5rem;
+  color: #ffffff;
+  padding: 8px 10px;
+  outline: none;
+  transition: border-color 0.2s ease;
+  min-width: 0;
+}
+
+.memory-slider-input:focus {
+  border-color: #3e90ff;
+}
+
+.memory-slider-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.memory-slider-recommendations {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 0.5rem;
+  padding: 16px;
+}
+
+/* --- LiquidGlassCheckbox: estados que el CSS nuevo no repuso ---------------- */
+
+.liquid-glass-checkbox-label {
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.liquid-glass-checkbox-disabled,
+.liquid-glass-checkbox-disabled + .liquid-glass-checkbox-label {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* --- JavaDropdown: scroll del menú y estado deshabilitado ------------------- */
+
+.liquid-glass-dropdown-menu-content {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.liquid-glass-dropdown-button-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.liquid-glass-dropdown-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #ffffff;
+}
+
+/* El <Check> de lucide sale a 24x24 por defecto; el CSS viejo lo bajaba a 16. */
+.liquid-glass-dropdown-option-check {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: #3e90ff;
+}
+
+/* --- Utilidades sueltas que seguían en uso --------------------------------- */
+
+.sidebar-divider-premium {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.1) 15%,
+    rgba(255, 255, 255, 0.1) 85%,
+    transparent
+  );
+}
+
+/* Indicador «cargando…»: el <span> va vacío y los puntos los pone el ::after. */
+.loading-dots::after {
+  content: '';
+  animation: loading-dots-anim 1.5s steps(4, end) infinite;
+}
+
+@keyframes loading-dots-anim {
+  0% {
+    content: '';
+  }
+  25% {
+    content: '.';
+  }
+  50% {
+    content: '..';
+  }
+  75% {
+    content: '...';
+  }
+}
+
+.animate-glow {
+  box-shadow: 0 0 16px rgba(62, 144, 255, 0.45);
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.low-effects .animate-fade-in-up {
+  animation: none;
+}
+
+/* --- JavaConfig: entrada/salida de la lista de instalaciones detectadas ----- */
+
+.liquid-glass-option-enter {
+  animation: lg-option-enter 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.liquid-glass-option-exit,
+.liquid-glass-option-exit-delayed {
+  animation: lg-option-exit 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.liquid-glass-list-item-enter {
+  animation: lg-option-enter 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes lg-option-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lg-option-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+html.low-effects .liquid-glass-option-enter,
+html.low-effects .liquid-glass-option-exit,
+html.low-effects .liquid-glass-option-exit-delayed,
+html.low-effects .liquid-glass-list-item-enter {
+  animation: none;
+}
+
+/* --- Últimos restos del CSS anterior que seguían en uso -------------------- */
+
+/* Los desplegables de InstanceCreator ocultaban su scrollbar. */
+.dropdown-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.dropdown-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Distinguir el handle de mínimo del de máximo, como hacía el diseño anterior. */
+.memory-slider-handle-min {
+  border-color: #8b91a0;
+}
+
+.memory-slider-handle-max {
+  border-color: #3e90ff;
+}
+
+/* ==========================================================================
+   Cursores propios — flecha/manita negras con perfil blanco, estilo macOS
+   --------------------------------------------------------------------------
+   Dos cosas a la vez:
+   1) El preflight de Tailwind v4 pone `cursor: default` en <button>, así que
+      los botones sin la utilidad `cursor-pointer` se quedaban con la flecha.
+      Aquí se les devuelve la manita a TODOS de una vez.
+   2) El cursor del sistema es blanco y se pierde sobre el fondo #0e0e10.
+      Estos van en negro con perfil blanco, que se lee sobre cualquier fondo.
+   Estas reglas van SIN @layer a propósito: así ganan a las utilidades de
+   Tailwind (`cursor-pointer`, `cursor-not-allowed`), que sí van en @layer.
+   ========================================================================== */
+
+html, body, #root {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2213%22%20height%3D%2218%22%20viewBox%3D%220%200%2016%2022%22%3E%3Cpath%20d%3D%22M1.2%2C1%20L1.2%2C17.6%20L5.6%2C13.3%20L8.6%2C20.4%20L11.6%2C19.1%20L8.7%2C12.2%20L14.2%2C12.2%20Z%22%20fill%3D%22%23000%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.55%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") 1 1, default;
+}
+
+button,
+a,
+label,
+summary,
+select,
+[role="button"],
+[role="tab"],
+[role="option"],
+.cursor-pointer {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2215%22%20viewBox%3D%220%200%2019%2020%22%3E%3Cpath%20d%3D%22M5.8%2C3.2%20a2.1%2C2.1%200%200%201%204.2%2C0%20V8.2%20C10%2C8.2%2010.9%2C7.6%2012%2C7.9%20C12.8%2C8.1%2013.2%2C8.7%2013.2%2C8.7%20C13.2%2C8.7%2014.3%2C8.2%2015.2%2C8.9%20C15.8%2C9.3%2015.9%2C9.9%2015.9%2C9.9%20C15.9%2C9.9%2017.1%2C9.7%2017.5%2C10.8%20C17.8%2C11.5%2017.7%2C13%2017.5%2C14%20C17.2%2C16.3%2016.2%2C18.8%2013.8%2C18.8%20H10.1%20C7.9%2C18.8%207%2C17.5%205.8%2C15.7%20L3.3%2C12.3%20C2.8%2C11.6%203.1%2C10.6%203.9%2C10.2%20C4.7%2C9.9%205.5%2C10.2%205.9%2C10.8%20Z%22%20fill%3D%22%23000%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") 6 1, pointer;
+}
+
+button:disabled,
+[aria-disabled="true"],
+.cursor-not-allowed,
+.disabled\:cursor-not-allowed:disabled {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2213%22%20height%3D%2218%22%20viewBox%3D%220%200%2016%2022%22%3E%3Cpath%20d%3D%22M1.2%2C1%20L1.2%2C17.6%20L5.6%2C13.3%20L8.6%2C20.4%20L11.6%2C19.1%20L8.7%2C12.2%20L14.2%2C12.2%20Z%22%20fill%3D%22%23000%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.55%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") 1 1, not-allowed;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+textarea,
+.cursor-text {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%227%22%20height%3D%2219%22%20viewBox%3D%220%200%208%2022%22%3E%3Cpath%20d%3D%22M1.6%2C1.4%20H6.4%20M4%2C1.4%20V20.6%20M1.6%2C20.6%20H6.4%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%223.6%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M1.6%2C1.4%20H6.4%20M4%2C1.4%20V20.6%20M1.6%2C20.6%20H6.4%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E") 4 9, text;
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+input[type="file"] {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2214%22%20height%3D%2215%22%20viewBox%3D%220%200%2019%2020%22%3E%3Cpath%20d%3D%22M5.8%2C3.2%20a2.1%2C2.1%200%200%201%204.2%2C0%20V8.2%20C10%2C8.2%2010.9%2C7.6%2012%2C7.9%20C12.8%2C8.1%2013.2%2C8.7%2013.2%2C8.7%20C13.2%2C8.7%2014.3%2C8.2%2015.2%2C8.9%20C15.8%2C9.3%2015.9%2C9.9%2015.9%2C9.9%20C15.9%2C9.9%2017.1%2C9.7%2017.5%2C10.8%20C17.8%2C11.5%2017.7%2C13%2017.5%2C14%20C17.2%2C16.3%2016.2%2C18.8%2013.8%2C18.8%20H10.1%20C7.9%2C18.8%207%2C17.5%205.8%2C15.7%20L3.3%2C12.3%20C2.8%2C11.6%203.1%2C10.6%203.9%2C10.2%20C4.7%2C9.9%205.5%2C10.2%205.9%2C10.8%20Z%22%20fill%3D%22%23000%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") 6 1, pointer;
+}
+
+/* ==========================================================================
+   Glassmorphism — capa ambiental y superficies
+   --------------------------------------------------------------------------
+   Por qué hace falta la capa ambiental: `backdrop-filter` desenfoca lo que hay
+   DETRÁS del elemento. Con el lienzo plano #0e0e10 no hay nada que desenfocar,
+   así que el cristal era invisible por mucho blur que se le pusiera. La capa
+   pone el arte de la instancia muy oscurecido y desenfocado detrás de todo, y
+   a partir de ahí las superficies translúcidas SÍ se leen como cristal.
+
+   OJO: toda clase nueva de aquí tiene que ir también en el bloque
+   `html.low-effects` — si no, revive el congelamiento de Linux de 0.9.58.
+   ========================================================================== */
+
+/* z-index negativo: pinta por ENCIMA del fondo de su contenedor pero por DEBAJO
+   del contenido en flujo. Requiere que el contenedor cree contexto de apilado
+   (lo hace con `isolate` en App.tsx); si no, se iría detrás del fondo del body
+   y no se vería nada. */
+/* Obsidiana: vidrio volcánico. Todo generado por CSS, sin imagen de fondo.
+   Son tres capas — luz, planos de fractura, y velo + grano.
+
+   Lo que manda aquí es la VARIACIÓN de luminancia: si el fondo se aplana, el
+   `backdrop-filter` de los paneles refracta un color uniforme y el cristal se
+   lee como opaco. Medido sobre la franja sin interfaz, una versión temprana
+   con focos anchos y difusos daba desviación .010 y se veía plana; la de
+   ahora da .023. Por eso la luz principal es un foco CONCENTRADO y no un
+   charco repartido: un degradado ancho sube el brillo medio de todo el marco
+   sin crear contraste, que es justo lo que no sirve. */
+.app-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: #0e0e10;
+  background-image:
+    /* foco principal, arriba a la derecha */
+    radial-gradient(38% 34% at 86% 6%, rgba(214, 218, 230, .42) 0%, rgba(214, 218, 230, .12) 38%, transparent 66%),
+    /* rebote, abajo a la izquierda. Apenas frío: con azul de verdad el fondo
+       se tiñe y choca con la interfaz, que es neutra. */
+    radial-gradient(44% 42% at 2% 72%, rgba(150, 156, 170, .30) 0%, transparent 60%),
+    /* segundo rebote: sin él la mitad de abajo queda muerta */
+    radial-gradient(40% 38% at 96% 88%, rgba(160, 164, 176, .17) 0%, transparent 62%),
+    /* calor mineral bajo el horizonte, que contrarresta el frío de arriba */
+    radial-gradient(76% 46% at 46% 108%, rgba(150, 124, 108, .24) 0%, transparent 68%);
+}
+
+/* Planos de fractura. La obsidiana se rompe en caras curvas y cada cara coge
+   la luz distinta. Son los que dan carácter: sin ellos esto serían manchas de
+   degradado y se vería genérico. Los cortes van con parada cerrada para que
+   lean como piedra cortada, no como niebla.
+   Se sale del marco (-15%) porque si no, los ángulos delatan los bordes. */
+.app-ambient::before {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  background-image:
+    linear-gradient(107deg, transparent 33%, rgba(255, 255, 255, .10) 45%, rgba(255, 255, 255, .012) 55%, transparent 62%),
+    linear-gradient(65deg, transparent 49%, rgba(255, 255, 255, .065) 59%, transparent 70%),
+    linear-gradient(8deg, transparent 42%, rgba(255, 255, 255, .058) 56%, transparent 72%),
+    linear-gradient(163deg, transparent 20%, rgba(255, 255, 255, .040) 31%, transparent 45%);
+}
+
+/* Velo + grano.
+   El velo va REPARTIDO: antes caía en radial desde arriba y para cuando
+   empezaba la rejilla el fondo ya era negro, o sea el cristal no tenía nada
+   que refractar justo donde más se mira.
+   El grano rompe el bandeado de los degradados oscuros, que en 8 bits se ve.
+   Lleva su alfa DENTRO del SVG: si el rect va opaco, feTurbulence pinta un
+   gris medio y tapa la pantalla entera (probado, y se veía gris de arriba
+   abajo). Comillas simples dentro del data URI y `#` como %23, o la
+   declaración se corta y el navegador la descarta en silencio. */
+.app-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E"),
+    radial-gradient(150% 120% at 50% 42%, rgba(14, 14, 16, 0) 0%, rgba(14, 14, 16, .26) 100%),
+    linear-gradient(180deg, rgba(14, 14, 16, .16) 0%, rgba(14, 14, 16, 0) 45%, rgba(14, 14, 16, .2) 100%);
+  background-size: 160px 160px, cover, cover;
+}
+
+/* --------------------------------------------------------------------------
+   Superficies
+     .g-surface  paneles y tarjetas      (sustituye a bg-[#131315])
+     .g-raised   cabeceras y barras      (sustituye a bg-[#1a1a1d])
+   Las dos llevan una luz interior de 1px arriba: es el canto del cristal, no
+   un contorno — no rodea el elemento, así que no rompe la regla del outline.
+   -------------------------------------------------------------------------- */
+
+.g-surface {
+  background: rgba(255, 255, 255, .07);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 10px 30px rgba(0, 0, 0, .42);
+}
+
+.g-raised {
+  background: rgba(255, 255, 255, .11);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .055);
+}
+
+.g-hover:hover {
+  background: rgba(255, 255, 255, .095);
+}
+
+/* ==========================================================================
+   Tema SÓLIDO — el de antes del rediseño de cristal
+   ==========================================================================
+
+   Se activa con la clase `theme-solid` en <html> (ver utils/theme.ts).
+
+   No hay un segundo juego de colores. Los componentes están escritos con la
+   escala de blanco translúcido (bg-white/[0.05], /[0.11]…) y aquí se cambia
+   lo ÚNICO de lo que depende: el lienzo sobre el que compone.
+
+   El cristal calibró esa escala para verse sobre el arte difuminado, así que
+   sobre lienzo plano queda unos 7 puntos más clara que el ladder opaco de
+   antes. Bajando el lienzo de #0e0e10 a #070708 la escala vuelve a caer donde
+   estaba (#131313 tarjeta, #1a1a1a elevado, #222222 hover) con 0-3 puntos de
+   desvío.
+
+   Se probó primero a reescribir las 47 utilidades una por una y NO sirve:
+   `bg-white/40` y `bg-white/20` no son superficies, son separadores de 1px, y
+   convertirlos a un gris opaco los hacía desaparecer. Cambiando el lienzo se
+   oscurecen las superficies y las líneas siguen siendo líneas claras. */
+
+/* El `!important` NO es decorativo: App.css fija `html, body, #root` a #0e0e10
+   con !important (dos reglas), y sin él esto se pierde en silencio — la clase
+   se aplicaba y el lienzo seguía igual. Ambas importantes, gana la específica. */
+html.theme-solid,
+html.theme-solid body,
+html.theme-solid #root {
+  background-color: #070708 !important;
+}
+
+/* Los fondos ambientales son la mitad del efecto cristal: fuera los dos.
+   `.app-ambient` es la obsidiana del menú principal; `.instance-ambient` es la
+   portada difuminada que la vista de instancia pinta por su cuenta. Apagar
+   solo el primero dejaba la vista de instancia en cristal a medias. */
+html.theme-solid .app-ambient,
+html.theme-solid .instance-ambient {
+  display: none !important;
+}
+
+/* Sin nada translúcido detrás, el desenfoque solo cuesta GPU. */
+html.theme-solid [class*="backdrop-blur"],
+html.theme-solid [class*="backdrop-blur"]::before,
+html.theme-solid [class*="backdrop-blur"]::after,
+html.theme-solid .glass-panel,
+html.theme-solid .glass-panel-title,
+html.theme-solid .glass-panel-modal,
+html.theme-solid .glass-card,
+html.theme-solid .g-surface,
+html.theme-solid .g-raised,
+html.theme-solid .sidebar-glass,
+html.theme-solid .content-glass,
+html.theme-solid .glass-modal,
+html.theme-solid .stitch-bento-panel,
+html.theme-solid .stitch-bento-field,
+html.theme-solid .stitch-hero-banner,
+html.theme-solid .liquid-glass-dropdown-button,
+html.theme-solid .liquid-glass-dropdown-menu,
+html.theme-solid [data-menu-id] {
+  backdrop-filter: none !important;
+}
+
+/* Lienzos explícitos: los componentes que pintan #0e0e10 a mano (pantalla de
+   carga, raíz de la app, capa ambiental) tienen que seguir al tema. */
+html.theme-solid .bg-\[\#0e0e10\],
+html.theme-solid .app-ambient {
+  background-color: #070708 !important;
+}
+
+/* Superficies con tinte oscuro propio: al perder el desenfoque, una capa
+   semitransparente deja ver el contenido de debajo en vez de refractarlo.
+   Van opacas al valor que les toca del ladder. */
+html.theme-solid .glass-panel        { background: #131315; }
+html.theme-solid .glass-panel-title  { background: #1a1a1d; }
+html.theme-solid .glass-panel-modal  { background: #16161a; }
+html.theme-solid .glass-modal        { background: #131316; }
+html.theme-solid .liquid-glass-dropdown-menu { background: #16161a; }
+html.theme-solid [data-menu-id]      { background: #16161a !important; }
+
+/* Cosas que FLOTAN sobre el contenido (avisos, menús sueltos). En cristal les
+   basta su desenfoque, pero al apagarlo se quedan en un 7,5% de blanco y se
+   lee la interfaz a través de ellas. Sobre la página van opacas, igual que los
+   modales y los desplegables. */
+html.theme-solid .overlay-surface {
+  background-color: #16161a !important;
+}
+
+/* ==========================================================================
+   Temática de HALLOWEEN (Temporada de Octubre)
+   ========================================================================== */
+
+/* Fondo general del lanzador en Halloween */
+html.halloween-theme,
+html.halloween-theme body,
+html.halloween-theme #root {
+  background-color: #0b090e !important;
+}
+
+/* En modo sólido con Halloween, fondo noche profunda con sutil matiz púrpura */
+html.halloween-theme.theme-solid,
+html.halloween-theme.theme-solid body,
+html.halloween-theme.theme-solid #root {
+  background-color: #08060a !important;
+}
+
+html.halloween-theme.theme-solid .bg-\[\#0e0e10\],
+html.halloween-theme.theme-solid .app-ambient {
+  background-color: #08060a !important;
+}
+
+html.halloween-theme.theme-solid .glass-panel        { background: #120f18; }
+html.halloween-theme.theme-solid .glass-panel-title  { background: #191422; }
+html.halloween-theme.theme-solid .glass-panel-modal  { background: #15111d; }
+html.halloween-theme.theme-solid .glass-modal        { background: #120f17; }
+html.halloween-theme.theme-solid .liquid-glass-dropdown-menu { background: #15111d; }
+html.halloween-theme.theme-solid [data-menu-id]      { background: #15111d !important; }
+
+/* Iluminación ambiental temática de Halloween: calabaza naranja y bruma violeta */
+html.halloween-theme .app-ambient {
+  background-color: #0b090e;
+  background-image:
+    /* Resplandor cálido de calabaza arriba a la derecha */
+    radial-gradient(44% 40% at 85% 6%, rgba(255, 115, 0, 0.32) 0%, rgba(255, 75, 0, 0.10) 38%, transparent 68%),
+    /* Niebla espectral violeta / bruja abajo a la izquierda */
+    radial-gradient(48% 46% at 4% 75%, rgba(147, 51, 234, 0.26) 0%, rgba(88, 28, 135, 0.08) 40%, transparent 64%),
+    /* Resplandor secundario fantasmagórico abajo a la derecha */
+    radial-gradient(38% 36% at 94% 88%, rgba(192, 132, 252, 0.16) 0%, transparent 60%),
+    /* Ascuas de fuego en el horizonte inferior */
+    radial-gradient(72% 44% at 48% 108%, rgba(234, 88, 12, 0.28) 0%, transparent 70%);
+}
+
+/* Fracturas de obsidiana con destellos cálidos de Halloween */
+html.halloween-theme .app-ambient::before {
+  background-image:
+    linear-gradient(107deg, transparent 33%, rgba(255, 140, 0, 0.12) 45%, rgba(255, 140, 0, 0.02) 55%, transparent 62%),
+    linear-gradient(65deg, transparent 49%, rgba(192, 132, 252, 0.09) 59%, transparent 70%),
+    linear-gradient(8deg, transparent 42%, rgba(255, 115, 0, 0.08) 56%, transparent 72%),
+    linear-gradient(163deg, transparent 20%, rgba(168, 85, 247, 0.06) 31%, transparent 45%);
+}
+
+/* Switches & Checkboxes en Halloween: resplandor naranja calabaza */
+html.halloween-theme .liquid-glass-switch input:checked + .liquid-glass-switch-slider {
+  background: linear-gradient(135deg, #ff6b00, #ff8800) !important;
+  border-color: #ff9900 !important;
+  box-shadow: 0 0 14px rgba(255, 115, 0, 0.5) !important;
+}
+
+html.halloween-theme .liquid-glass-checkbox-checked {
+  background: linear-gradient(135deg, #ff6b00, #ff8800) !important;
+  border-color: #ff9900 !important;
+  box-shadow: 0 0 12px rgba(255, 115, 0, 0.45) !important;
+}
+
+/* MemorySlider temático de Halloween */
+html.halloween-theme .memory-slider-active {
+  background: linear-gradient(90deg, #ea580c, #ff7700) !important;
+  box-shadow: 0 0 14px rgba(255, 119, 0, 0.5) !important;
+}
+
+html.halloween-theme .memory-slider-handle {
+  border-color: #ff7700 !important;
+  box-shadow: 0 0 10px rgba(255, 119, 0, 0.6) !important;
+}
+
+html.halloween-theme .memory-slider-button {
+  background: linear-gradient(135deg, #c2410c, #ea580c) !important;
+  box-shadow: 0 0 14px rgba(234, 88, 12, 0.35) !important;
+}
+
+html.halloween-theme .memory-slider-range::-webkit-slider-thumb {
+  background: #ff7700 !important;
+  box-shadow: 0 0 10px rgba(255, 119, 0, 0.6) !important;
+}
+
+html.halloween-theme .memory-slider-range::-moz-range-thumb {
+  background: #ff7700 !important;
+  box-shadow: 0 0 10px rgba(255, 119, 0, 0.6) !important;
+}
+
+/* Loader animado con resplandor calabaza */
+html.halloween-theme .loader {
+  color: #ff7700 !important;
+  filter: drop-shadow(0 0 8px rgba(255, 119, 0, 0.6));
+}
+
+/* Selección de texto en temática Halloween */
+html.halloween-theme ::selection {
+  background-color: rgba(255, 115, 0, 0.4) !important;
+  color: #ffffff !important;
+}
+
+/* Scrollbars temáticos */
+html.halloween-theme ::-webkit-scrollbar-thumb {
+  background: rgba(255, 115, 0, 0.25);
+  border-radius: 4px;
+}
+
+html.halloween-theme ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 115, 0, 0.45);
+}
+
+/* Animación de parpadeo de luz de vela de calabaza */
+@keyframes pumpkin-flicker {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(255, 115, 0, 0.8));
+    opacity: 1;
+  }
+  25% {
+    filter: drop-shadow(0 0 4px rgba(255, 90, 0, 0.5));
+    opacity: 0.92;
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(255, 140, 0, 0.95));
+    opacity: 1;
+  }
+  75% {
+    filter: drop-shadow(0 0 5px rgba(255, 100, 0, 0.6));
+    opacity: 0.94;
+  }
+}
+
+.animate-pumpkin-flicker {
+  animation: pumpkin-flicker 3s infinite ease-in-out;
+}
+
+/* Ascuas flotantes de Halloween */
+@keyframes ember-float {
+  0% {
+    transform: translateY(105vh) translateX(0) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(50vh) translateX(25px) scale(1);
+  }
+  88% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-8vh) translateX(-20px) scale(0.4);
+    opacity: 0;
+  }
+}
+
+.halloween-ember-particle {
+  position: absolute;
+  bottom: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ember-float linear infinite;
+}
+
+/* Murciélago que cruza la pantalla a intervalos */
+@keyframes bat-flight {
+  0% {
+    transform: translate(-10vw, 8vh) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate(45vw, 14vh) scale(0.85);
+    opacity: 0.35;
+  }
+  85% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate(110vw, 6vh) scale(0.5);
+    opacity: 0;
+  }
+}
+
+.halloween-bat-flight {
+  animation: bat-flight 32s ease-in-out infinite;
+  animation-delay: 3s;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+

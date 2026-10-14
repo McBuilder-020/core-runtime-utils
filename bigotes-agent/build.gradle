@@ -1,0 +1,51 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.4.3'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.ow2.asm:asm:9.10.1'
+    implementation 'org.ow2.asm:asm-tree:9.10.1'
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+shadowJar {
+    archiveBaseName = 'bigotes-agent'
+    archiveClassifier = ''
+    archiveVersion = ''
+    // ASM va DENTRO del jar y reubicado: el Fabric Loader y los mods traen su propio ASM.
+    relocate 'org.objectweb.asm', 'com.ethernal.bigotes.shaded.asm'
+    exclude 'module-info.class'
+    manifest {
+        attributes(
+            'Premain-Class': 'com.ethernal.bigotes.agent.Agent',
+            'Agent-Class': 'com.ethernal.bigotes.agent.Agent',
+            'Can-Retransform-Classes': 'true',
+            'Can-Redefine-Classes': 'true',
+            'Implementation-Title': 'Bigotes Anticheat Agent',
+            'Implementation-Vendor': 'Ethernal Studios'
+        )
+    }
+}
+
+tasks.named('build') { dependsOn tasks.named('shadowJar') }
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat 'full'
+        showStandardStreams = false
+    }
+}

@@ -1,0 +1,41 @@
+// Metadatos de versión del binario (Windows). Reducción de falsos positivos de antivirus (2026-10): un binario sin
+// CompanyName/FileDescription/version/copyright es, por sí solo, una de las señales heurísticas que usan varios motores
+// para puntuar un ejecutable como sospechoso — en especial combinado con las técnicas anti-debug/anti-análisis que este
+// binario SÍ necesita para su función legítima. Esto no sustituye la firma de código ni el envío al portal de Microsoft
+// Defender Security Intelligence (pasos manuales pendientes del lado del usuario), pero es gratis y sin contrapartida.
+#include <winresrc.h>
+
+IDI_ICON1 ICON "icon.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION ETH_BIGOTES_FILEVERSION
+ PRODUCTVERSION ETH_BIGOTES_FILEVERSION
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Ethernal Studio"
+            VALUE "FileDescription", "Ethernal Client - Anticheat (Bigotes)"
+            VALUE "FileVersion", ETH_BIGOTES_FILEVERSION_STR
+            VALUE "InternalName", "bigotes_anticheat"
+            VALUE "LegalCopyright", "(c) 2025 Ethernal Studio"
+            VALUE "OriginalFilename", "bigotes_anticheat.exe"
+            VALUE "ProductName", "Ethernal Client"
+            VALUE "ProductVersion", ETH_BIGOTES_FILEVERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

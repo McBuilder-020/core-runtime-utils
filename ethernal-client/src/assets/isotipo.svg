@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Capa_1" data-name="Capa 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1700">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #fff;
+        stroke-miterlimit: 10;
+        stroke-width: 101px;
+      }
+    </style>
+  </defs>
+  <polygon class="cls-1" points="850 888.34 1236.69 1275.02 1614.45 888.34 1240.4 514.29 850 888.34"/>
+  <path class="cls-1" d="M85.55,888.34l386.69,386.69c56.62-57.96,113.25-115.92,169.87-173.88,69.3-70.94,138.6-141.87,207.89-212.81l-374.05-374.05L85.55,888.34Z"/>
+</svg>

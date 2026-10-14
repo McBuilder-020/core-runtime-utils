@@ -1,0 +1,74 @@
+[package]
+name = "ethernal-client"
+version = "0.10.13"
+description = "Cliente oficial para entrar a los eventos de ethernal studio en minecraft"
+authors = ["Victor Serrano(LaterVICTOR)", "Thiago Solo(shimonsolo)", "Victor Cisneros(Tcborder)"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "ethernal_client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+dotenvy = "0.15"
+
+[dependencies]
+tauri = { version = "2", features = [] }  # SIN el feature `devtools`: con él, el atajo nativo F12 / clic derecho→Inspeccionar
+# de WebView2 queda disponible para CUALQUIERA en CUALQUIER pantalla (incluida login, sin autenticar) — no
+# pasa por ningún command nuestro, así que el gate `is_admin` de open_devtools() no lo cubre. Como la app
+# tiene una sola ventana reusada para login y la app autenticada, no hay forma de prenderlo solo post-login;
+# es todo o nada por ventana. Revertido 2026-10-11 (ver open_devtools/toggle_devtools en lib.rs).
+tauri-plugin-opener = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-http = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "multipart", "stream"] }
+base64 = "0.22"
+aes-gcm = { version = "0.10", features = ["aes"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+minecraft-msa-auth = "0.4"
+dotenvy = "0.15"
+tokio = { version = "1", features = ["time"] }
+oauth2 = { version = "4", features = ["reqwest", "rustls-tls"] }
+urlencoding = "2.1"
+sha1 = "0.10"
+sha2 = "0.10"
+dirs = "5.0"
+discord-rich-presence = "0.2"
+zip = "0.6"
+regex = "1"
+uuid = { version = "1.0", features = ["v3", "v5"] }
+md5 = "0.7"
+window-vibrancy = "0.7.1"
+arboard = "3.2"
+image = "0.24"
+tar = "0.4"
+flate2 = "1.0"
+futures-util = "0.3"
+
+
+rand = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+# Para aplicar DwmSetWindowAttribute (dark title bar + Acrylic backdrop) a la
+# ventana de Minecraft después del spawn de Java. Buscamos los HWNDs del PID
+# de Java vía EnumWindows + GetWindowThreadProcessId.
+# Win32_UI_Controls: MARGINS struct para DwmExtendFrameIntoClientArea — sin
+# este call el DWM no aplica el backdrop al área del title bar.
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_Graphics_Dwm",
+    "Win32_System_LibraryLoader",
+] }

@@ -1,0 +1,858 @@
+name: Build Multiplataforma
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  # OJO: el dominio oficial es api.ethernalstudios.com (.com). El .cloud que
+  # había aquí está MUERTO (DNS no resuelve) — habría horneado una URL rota.
+  VITE_SERVER_URL: ${{ secrets.VITE_SERVER_URL || 'https://api.ethernalstudios.com' }}
+  ETHERNAL_SERVER_URL: ${{ secrets.ETHERNAL_SERVER_URL || secrets.VITE_SERVER_URL || 'https://api.ethernalstudios.com' }}
+  MSA_CLIENT_ID: ${{ secrets.MSA_CLIENT_ID || 'e73d8948-dbe2-4350-bc62-e94aeefdf9d0' }}
+  MSA_TENANT: ${{ secrets.MSA_TENANT || 'consumers' }}
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+  # La clave va CIFRADA: sin su contraseña Tauri falla al firmar con "Wrong
+  # password for that key". Hasta 0.10.5 este secreto existía en el repo pero
+  # ningún paso lo recibía, así que el build nunca llegaba a firmar.
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+
+jobs:
+  # Banco de pruebas del agente de capas (ethernal-cape-agent). Un test rojo bloquea el job `build`
+  # (y con él la release) a propósito: significa que el agente dejó de funcionar con alguna authlib.
+  cape-agent-tests:
+    name: Ethernal Cape Agent (banco de pruebas)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Java 25 (compila y prueba) + 17 y 21 (para las pruebas de humo)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+            25
+
+      - name: Banco de pruebas
+        working-directory: ethernal-cape-agent
+        run: |
+          set -e
+          export JAVA_HOME="$JAVA_HOME_25_X64"
+          chmod +x gradlew
+          ./gradlew --no-daemon test
+          # Guarda: si las fuentes no llegan al checkout (p. ej. las ignora .gitignore) Gradle marca
+          # `test` como NO-SOURCE y termina en verde sin ejecutar nada. Se exige >= 1 test ejecutado.
+          shopt -s nullglob
+          results=(build/test-results/test/TEST-*.xml)
+          if [ ${#results[@]} -eq 0 ]; then
+            echo "::error::el banco no produjo resultados de test (faltan las fuentes en el checkout?)"
+            exit 1
+          fi
+          total=$(grep -ho '<testsuite [^>]*' "${results[@]}" | grep -o ' tests="[0-9]*"' | grep -o '[0-9][0-9]*' | awk '{s+=$1} END{print s+0}')
+          echo "tests ejecutados: $total"
+          if [ "$total" -eq 0 ]; then
+            echo "::error::el banco no ejecuto ningun test"
+            exit 1
+          fi
+
+  build:
+    needs: cape-agent-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: Windows (x86_64)
+            artifact-name: ethernal-client-windows-x86_64
+            jdk-os: windows
+            jdk-arch: x64
+            jdk-archive: zip
+          # Intel: cross-compilamos x86_64 en un runner macos-14 (arm64).
+          # Los runners macos-13 (Intel) son escasos y la build anterior se
+          # quedó "queued" indefinidamente; macos-14 hay de sobra y Rust
+          # cross-compila a x86_64-apple-darwin sin problema (el bundle JS es
+          # arch-independiente y el bundler empaqueta el binario x86_64).
+          - platform: macos-14
+            target: x86_64-apple-darwin
+            name: macOS (Intel)
+            artifact-name: ethernal-client-macos-x86_64
+            jdk-os: mac
+            jdk-arch: x64
+            jdk-archive: tar.gz
+          - platform: macos-14
+            target: aarch64-apple-darwin
+            name: macOS (Apple Silicon)
+            artifact-name: ethernal-client-macos-aarch64
+            jdk-os: mac
+            jdk-arch: aarch64
+            jdk-archive: tar.gz
+          # Linux x86_64: ubuntu-22.04 (no -latest) porque webkit2gtk-4.1 sigue
+          # estable ahí; ubuntu-24.04 cambió el ABI y rompe Tauri en runtime.
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            name: Linux (x86_64)
+            artifact-name: ethernal-client-linux-x86_64
+            jdk-os: linux
+            jdk-arch: x64
+            jdk-archive: tar.gz
+
+    runs-on: ${{ matrix.platform }}
+
+    # El GITHUB_TOKEN por defecto es read-only (Contents: read). Sin esto, el paso
+    # "Publicar instaladores en el Release" da 403 — el mismo motivo por el que el
+    # job `release` de más abajo ya lo lleva.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: ethernal-client/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # JDK para compilar el agente in-JVM de Bigotes Anticheat (bigotes-agent.jar).
+      # Java puro → mismo jar en todas las plataformas.
+      - name: Setup Java (agente in-JVM)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # ───────────────────────────────────────────────────────────────────
+      # Bigotes Anticheat (C++) build — produce el binary que sirve los mods cifrados
+      # por IPC al Fabric Loader fork. Se bundlea junto al launcher Tauri
+      # en `src-tauri/resources/bigotes/`. Sin esto el launcher Tauri NO
+      # encuentra el binary y el sistema Bigotes Anticheat no arranca (cae a flow
+      # legacy con extracción a tempdir).
+      # ───────────────────────────────────────────────────────────────────
+      - name: Setup ninja (Linux/macOS)
+        if: matrix.platform != 'windows-latest'
+        shell: bash
+        run: |
+          if [ "$(uname)" = "Darwin" ]; then
+            brew install ninja
+          else
+            sudo apt-get install -y ninja-build
+          fi
+
+      # Windows: setup MSVC dev environment para que `cl.exe` esté en PATH.
+      # Sin esto CMake con `-G Ninja -DCMAKE_CXX_COMPILER=cl.exe` falla con
+      # "CMAKE_CXX_COMPILER: cl is not a full path and was not found in the PATH".
+      # ilammy/msvc-dev-cmd corre vcvarsall.bat y exporta INCLUDE/LIB/PATH.
+      - name: Setup MSVC + ninja (Windows)
+        if: matrix.platform == 'windows-latest'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: cb2981c4e03d421fa03b9bb5044cd1986180e7e4
+
+      - name: Configure Bigotes Anticheat CMake (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        working-directory: bigotes
+        run: |
+          cmake -G Ninja \
+            -B out/build/ci \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-linux
+
+      - name: Configure Bigotes Anticheat CMake (macOS Intel)
+        if: matrix.target == 'x86_64-apple-darwin'
+        shell: bash
+        working-directory: bigotes
+        run: |
+          cmake -G Ninja \
+            -B out/build/ci \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/triplets" \
+            -DVCPKG_TARGET_TRIPLET=x64-osx-eth
+
+      - name: Configure Bigotes Anticheat CMake (macOS arm64)
+        if: matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        working-directory: bigotes
+        run: |
+          cmake -G Ninja \
+            -B out/build/ci \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/triplets" \
+            -DVCPKG_TARGET_TRIPLET=arm64-osx-eth
+
+      - name: Configure Bigotes Anticheat CMake (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        working-directory: bigotes
+        run: |
+          # vcvarsall via VS Build Tools incluido en windows-latest runner.
+          $env:VCPKG_ROOT = "$env:VCPKG_INSTALLATION_ROOT"
+          if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = "C:/vcpkg" }
+          cmake -G Ninja `
+            -B out/build/ci `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl.exe `
+            -DCMAKE_CXX_COMPILER=cl.exe `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build Bigotes Anticheat
+        shell: bash
+        working-directory: bigotes
+        run: cmake --build out/build/ci --parallel
+
+      - name: Copy Bigotes Anticheat binary to launcher resources
+        shell: bash
+        run: |
+          set -e
+          # Reset el dir: en CI los runners parten limpios, pero si en algún
+          # momento alguien committea un binary por accidente, este paso lo
+          # remueve para que el bundle de esta platform NO se contamine con
+          # binaries de otros OSes.
+          rm -rf ethernal-client/src-tauri/resources/bigotes
+          mkdir -p ethernal-client/src-tauri/resources/bigotes
+          # El rebrand cambió el OUTPUT_NAME de Bigotes Anticheat a "bigotes_anticheat".
+          # (El launcher acepta ambos nombres, pero copiamos el real que produce CMake.)
+          if [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            cp bigotes/out/build/ci/bin/bigotes_anticheat.exe \
+               ethernal-client/src-tauri/resources/bigotes/
+            # miniz dll si vcpkg la linkeó dinámica.
+            if [ -f bigotes/out/build/ci/bin/miniz.dll ]; then
+              cp bigotes/out/build/ci/bin/miniz.dll \
+                 ethernal-client/src-tauri/resources/bigotes/
+            fi
+          else
+            cp bigotes/out/build/ci/bin/bigotes_anticheat \
+               ethernal-client/src-tauri/resources/bigotes/
+            chmod +x ethernal-client/src-tauri/resources/bigotes/bigotes_anticheat
+          fi
+          ls -la ethernal-client/src-tauri/resources/bigotes/
+
+      # Agente in-JVM de Bigotes Anticheat: corre DENTRO del JVM del juego y detecta
+      # cheats inyectados nativamente (CreateRemoteThread+JNI, p.ej. DoomsDay) que
+      # el Bigotes Anticheat (C++) no ve desde fuera ni el flag de attach bloquea. Es Java
+      # puro (mismo jar en todas las plataformas); se compila acá y se copia a
+      # resources/bigotes/ junto al binario (el paso anterior ya recreó el dir).
+      - name: Build Bigotes Anticheat agent (in-JVM)
+        shell: bash
+        working-directory: bigotes-agent
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew --no-daemon shadowJar -x test
+          # Guarda: sin las fuentes en el checkout shadowJar termina en verde con un jar que solo
+          # trae ASM; la JVM abortaria el arranque de Minecraft por el Premain-Class inexistente.
+          entries="$(jar tf build/libs/bigotes-agent.jar)"
+          if ! echo "$entries" | grep -qF "com/ethernal/bigotes/agent/Agent.class"; then
+            echo "::error::bigotes-agent.jar no contiene com/ethernal/bigotes/agent/Agent.class"
+            exit 1
+          fi
+          cp build/libs/bigotes-agent.jar ../ethernal-client/src-tauri/resources/bigotes/
+          ls -la ../ethernal-client/src-tauri/resources/bigotes/
+
+      # Agente de capas Ethernal: muestra las capas sin ningún mod (engancha authlib). Java puro, el
+      # mismo jar en las 4 plataformas. Se compila con JDK 25 (--release 17) y se copia a resources/capes/.
+      - name: Setup Java 25 (agente de capas)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Build Ethernal Cape Agent
+        shell: bash
+        working-directory: ethernal-cape-agent
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew --no-daemon shadowJar -x test
+          # Guarda: sin las fuentes en el checkout (p. ej. ignoradas por .gitignore) shadowJar termina en
+          # verde con un jar que solo trae ASM; la JVM abortaria el arranque de Minecraft por el
+          # Premain-Class inexistente. Se exigen las clases que el agente necesita para funcionar.
+          entries="$(jar tf build/libs/ethernal-cape-agent.jar)"
+          for c in Agent AgentMain CapeHook AuthlibTransformer; do
+            if ! echo "$entries" | grep -qF "com/ethernal/capes/agent/$c.class"; then
+              echo "::error::ethernal-cape-agent.jar no contiene com/ethernal/capes/agent/$c.class"
+              exit 1
+            fi
+          done
+          mkdir -p ../ethernal-client/src-tauri/resources/capes
+          cp build/libs/ethernal-cape-agent.jar ../ethernal-client/src-tauri/resources/capes/
+          ls -la ../ethernal-client/src-tauri/resources/capes/
+
+      # Linux necesita webkit2gtk + GTK + librsvg para Tauri. Las versiones -4.1
+      # son las que Tauri v2 usa por default; -4.0 es para Tauri v1.
+      # Además: libfuse2 (AppImage requiere fuse2, NO fuse3), desktop-file-utils
+      # (linuxdeploy valida el .desktop), zsync (para AppImage diff updates),
+      # file/binutils (linuxdeploy lee ELF headers).
+      - name: Instalar dependencias del sistema (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libssl-dev \
+            libfuse2 \
+            desktop-file-utils \
+            zsync \
+            file \
+            patchelf \
+            glib-networking \
+            gvfs \
+            ca-certificates \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good
+          # glib-networking: WebKitGTK lo necesita para handshake TLS — sin
+          #   este módulo GIO, las imágenes HTTPS en el WebView fallan
+          #   silenciosas (la UI muestra placeholder/nada).
+          # gvfs: provee gio modules adicionales que linuxdeploy-plugin-gtk
+          #   bundla junto con glib-networking.
+          # ca-certificates: bundle de CAs raíz para el SSL handshake.
+          # gstreamer plugins: por si Ethernal Client embebe video más adelante.
+
+      - name: Instalar dependencias
+        working-directory: ethernal-client
+        run: npm ci
+
+      # JDK bundleado: no lo commiteamos a git (lib/modules pesa 134MB > 100MB
+      # límite de GitHub). Lo bajamos por plataforma desde Adoptium y lo
+      # colocamos en src-tauri/resources/java/jdk-21.0.9+10/ que es el path que
+      # tauri.conf.json incluye en `resources` y java_runtime.rs busca al
+      # primer launch. Para macOS los tar.gz traen Contents/Home/ — extraemos
+      # ese subpath. Para Windows el zip ya tiene jdk-21.0.9+10/ como raíz.
+      - name: Descargar JDK 21 (${{ matrix.jdk-os }}/${{ matrix.jdk-arch }})
+        shell: bash
+        working-directory: ethernal-client/src-tauri
+        run: |
+          set -e
+          mkdir -p resources/java
+          cd resources/java
+          URL="https://api.adoptium.net/v3/binary/version/jdk-21.0.9%2B10/${{ matrix.jdk-os }}/${{ matrix.jdk-arch }}/jdk/hotspot/normal/eclipse"
+          echo "[JDK] Bajando desde $URL"
+          if [ "${{ matrix.jdk-archive }}" = "zip" ]; then
+            curl -fL --retry 3 --retry-delay 5 -o jdk.zip "$URL"
+            unzip -q jdk.zip
+            rm jdk.zip
+          else
+            curl -fL --retry 3 --retry-delay 5 -o jdk.tar.gz "$URL"
+            tar -xzf jdk.tar.gz
+            rm jdk.tar.gz
+            # macOS: el tar trae jdk-21.0.9+10/Contents/Home/{bin,lib,...}
+            # Movemos Contents/Home/* al nivel del jdk-21.0.9+10/ para que
+            # find_java_in_dir() (que busca bin/java) lo encuentre igual que
+            # en Windows.
+            if [ -d "jdk-21.0.9+10/Contents/Home" ]; then
+              mv jdk-21.0.9+10 jdk-21.0.9+10.orig
+              mv jdk-21.0.9+10.orig/Contents/Home jdk-21.0.9+10
+              rm -rf jdk-21.0.9+10.orig
+            fi
+          fi
+          echo "[JDK] Listo:"
+          ls jdk-21.0.9+10/bin/ | head -5
+
+      # JDK 25 bundleado: Minecraft 26.x (class file 69) exige Java 25 y el 21
+      # de arriba no lo arranca. Mismo patron que el JDK 21 (Adoptium por
+      # plataforma, carpeta resources/java/jdk-25.0.3+9/, macOS aplanado desde
+      # Contents/Home), pero RECORTADO para no inflar el instalador: se quitan
+      # include/, man/ y lib/src.zip (~50 MB por plataforma), que no hacen falta
+      # para EJECUTAR Minecraft. Temurin 25 ya no trae jmods/, demo/ ni sample/;
+      # el rm -rf de abajo los incluye por si vuelven y es inocuo si no existen.
+      # NO se tocan legal/, release, NOTICE ni lib/modules
+      # (licencias GPL+CE). El JDK 21 de arriba no se recorta (ya esta en
+      # produccion). java -version solo corre donde el runner puede ejecutar el
+      # binario: Windows x64, Linux x64 y macOS arm64 (el JDK x64 de macOS Intel
+      # no se ejecuta en el runner macos-14, que es arm64).
+      - name: Descargar JDK 25 (${{ matrix.jdk-os }}/${{ matrix.jdk-arch }})
+        shell: bash
+        working-directory: ethernal-client/src-tauri
+        run: |
+          set -e
+          mkdir -p resources/java
+          cd resources/java
+          JDK25="jdk-25.0.3+9"
+          URL="https://api.adoptium.net/v3/binary/version/jdk-25.0.3%2B9/${{ matrix.jdk-os }}/${{ matrix.jdk-arch }}/jdk/hotspot/normal/eclipse"
+          echo "[JDK25] Bajando desde $URL"
+          if [ "${{ matrix.jdk-archive }}" = "zip" ]; then
+            curl -fL --retry 3 --retry-delay 5 -o jdk25.zip "$URL"
+            unzip -q jdk25.zip
+            rm jdk25.zip
+          else
+            curl -fL --retry 3 --retry-delay 5 -o jdk25.tar.gz "$URL"
+            tar -xzf jdk25.tar.gz
+            rm jdk25.tar.gz
+            if [ -d "$JDK25/Contents/Home" ]; then
+              mv "$JDK25" "$JDK25.orig"
+              mv "$JDK25.orig/Contents/Home" "$JDK25"
+              rm -rf "$JDK25.orig"
+            fi
+          fi
+          if [ ! -f "$JDK25/bin/java" ] && [ ! -f "$JDK25/bin/java.exe" ]; then
+            echo "::error::El JDK 25 no trae bin/java en resources/java/$JDK25"
+            exit 1
+          fi
+          echo "[JDK25] Tamano antes de recortar:"
+          du -sh "$JDK25"
+          rm -rf "$JDK25/jmods" "$JDK25/include" "$JDK25/man" "$JDK25/demo" "$JDK25/sample" "$JDK25/lib/src.zip"
+          echo "[JDK25] Tamano tras recortar:"
+          du -sh "$JDK25"
+          case "${{ matrix.jdk-os }}-${{ matrix.jdk-arch }}" in
+            windows-x64|linux-x64|mac-aarch64)
+              "$JDK25/bin/java" -version
+              ;;
+            *)
+              echo "[JDK25] Este runner no puede ejecutar el binario ${{ matrix.jdk-os }}-${{ matrix.jdk-arch }}; se omite java -version"
+              ;;
+          esac
+          echo "[JDK25] Listo:"
+          ls "$JDK25/bin/" | head -5
+
+      # Pre-check de linuxdeploy: lo bajamos, le damos permisos y corremos
+      # --help para confirmar que arranca. Tauri suprime el stderr de
+      # linuxdeploy cuando falla, así que sin este check no sabemos si el
+      # problema es "el binario no arranca" vs "falla a mitad". Bajamos a
+      # ~/.cache/tauri donde tauri-bundler los espera (skipea la descarga
+      # propia y los reusa con APPIMAGE_EXTRACT_AND_RUN aplicado).
+      - name: Pre-check linuxdeploy (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          NO_STRIP: 1
+        run: |
+          set -e
+          mkdir -p ~/.cache/tauri
+          cd ~/.cache/tauri
+          curl -fL --retry 3 -o linuxdeploy-x86_64.AppImage \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
+          curl -fL --retry 3 -o linuxdeploy-plugin-gtk.sh \
+            "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
+          curl -fL --retry 3 -o linuxdeploy-plugin-appimage-x86_64.AppImage \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage"
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-appimage-x86_64.AppImage linuxdeploy-plugin-gtk.sh
+          echo "=== linuxdeploy --version (extract-and-run) ==="
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --version || true
+          echo "=== linuxdeploy --help ==="
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run --help 2>&1 | head -30 || true
+          echo "=== linuxdeploy-plugin-appimage --version ==="
+          ./linuxdeploy-plugin-appimage-x86_64.AppImage --appimage-extract-and-run --version 2>&1 || true
+
+      - name: Build Tauri
+        working-directory: ethernal-client
+        run: npm run tauri build -- --target ${{ matrix.target }} --verbose
+        env:
+          VITE_SERVER_URL: ${{ env.VITE_SERVER_URL }}
+          ETHERNAL_SERVER_URL: ${{ env.ETHERNAL_SERVER_URL }}
+          MSA_CLIENT_ID: ${{ env.MSA_CLIENT_ID }}
+          MSA_TENANT: ${{ env.MSA_TENANT }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # AppImage workarounds — el último build falló con "failed to run
+          # linuxdeploy" sin más detalle. Estos env vars resuelven las dos
+          # causas más comunes en runners GHA:
+          # - APPIMAGE_EXTRACT_AND_RUN=1: linuxdeploy y los plugins usan
+          #   AppRun + FUSE para auto-ejecutarse; FUSE no siempre está
+          #   disponible en runners y aun cuando está, los AppImages anidados
+          #   pueden fallar. Extract-and-run los descomprime a /tmp en vez
+          #   de mountear.
+          # - NO_STRIP=1: linuxdeploy intenta strip-ear el binario; con el
+          #   JDK bundleado (cientos de libs en jdk-21.0.9+10/lib/) algunos
+          #   .so dan error de strip y abortan todo el bundle.
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          NO_STRIP: 1
+          # RUST_BACKTRACE para que tauri-bundler imprima el stack si crashea;
+          # RUST_LOG=tauri_bundler=debug fuerza que el stderr capturado de
+          # linuxdeploy se propague al output del job (sin esto Tauri lo come).
+          RUST_BACKTRACE: full
+          RUST_LOG: tauri_bundler=debug,debug
+          # FIX AppImage build: linuxdeploy escanea TODOS los ELFs del AppDir
+          # con ldd buscando deps. Los binarios del JDK (java, jspawnhelper,
+          # libawt.so, libjava.so...) linkean a libjvm.so via RPATH $ORIGIN/
+          # ../server o $ORIGIN/server. ldd no sigue RPATH si el binario
+          # corre fuera de su dir de instalación → reporta libjvm.so como
+          # missing → linuxdeploy aborta con "Could not find dependency:
+          # libjvm.so". Poner las dos rutas del JDK en LD_LIBRARY_PATH hace
+          # que ldd las encuentre. El JDK al runtime también las encuentra
+          # porque java_runtime.rs lo invoca con el path completo (no
+          # depende de LD_LIBRARY_PATH global del sistema).
+          # Con el JDK 25 empaquetado tambien hay que listar sus dos rutas: linuxdeploy
+          # escanea sus ELFs igual que los del 21.
+          LD_LIBRARY_PATH: ${{ github.workspace }}/ethernal-client/src-tauri/resources/java/jdk-21.0.9+10/lib:${{ github.workspace }}/ethernal-client/src-tauri/resources/java/jdk-21.0.9+10/lib/server:${{ github.workspace }}/ethernal-client/src-tauri/resources/java/jdk-25.0.3+9/lib:${{ github.workspace }}/ethernal-client/src-tauri/resources/java/jdk-25.0.3+9/lib/server
+
+      # Si Tauri falló, dump el AppDir + run linuxdeploy MANUALMENTE para
+      # capturar el stderr real que Tauri se comió. Solo Linux y solo si
+      # el step anterior falló — esto se ejecuta siempre con `if: failure()`.
+      - name: Debug AppImage failure (Linux)
+        if: failure() && matrix.platform == 'ubuntu-22.04'
+        working-directory: ethernal-client/src-tauri/target/x86_64-unknown-linux-gnu/release
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          NO_STRIP: 1
+        run: |
+          echo "=== contenido de bundle/ ==="
+          find bundle/ -maxdepth 3 -type f 2>&1 | head -50 || true
+          echo "=== AppDir si existe ==="
+          find bundle/appimage -type d 2>&1 | head -20 || true
+          echo "=== retry linuxdeploy con stderr visible ==="
+          APPDIR=$(find bundle/appimage -name "*.AppDir" -type d 2>/dev/null | head -1)
+          if [ -n "$APPDIR" ]; then
+            echo "AppDir found: $APPDIR"
+            ls -la "$APPDIR/" || true
+            ls -la "$APPDIR/usr/bin/" 2>/dev/null || true
+            ~/.cache/tauri/linuxdeploy-x86_64.AppImage \
+              --appimage-extract-and-run \
+              --appdir "$APPDIR" \
+              --plugin gtk \
+              --output appimage \
+              --verbosity 0 2>&1 || echo "linuxdeploy exit: $?"
+          else
+            echo "No AppDir found — Tauri falló antes de crearlo"
+          fi
+
+      # FIX glib-networking GIO modules en el AppImage (Linux only):
+      #
+      # linuxdeploy-plugin-gtk NO bundlea automáticamente los GIO modules de
+      # glib-networking (libgiognutls.so etc) que WebKitGTK necesita para
+      # hacer handshake TLS. Aunque glib-networking esté instalado en el
+      # runner, los .so de modules no llegan al AppDir y el AppRun hook no
+      # setea GIO_MODULE_DIR. Resultado: WebView no hace HTTPS, "Load failed"
+      # en imágenes/avatares/User Management.
+      #
+      # Este step:
+      # 1) Extrae el .AppImage que tauri produjo
+      # 2) Copia los gio modules del sistema → AppDir/usr/lib/gio/modules/
+      # 3) Patchea el AppRun-hook para que exporte GIO_MODULE_DIR
+      # 4) Re-pack con appimagetool
+      # 5) Reemplaza el .AppImage original
+      - name: Fix AppImage GIO modules (Linux)
+        if: matrix.platform == 'ubuntu-22.04' && success()
+        working-directory: ethernal-client/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          set -e
+          # Localizar el AppImage que tauri produjo
+          APPIMG=$(find . -maxdepth 1 -name "*.AppImage" -type f | head -1)
+          if [ -z "$APPIMG" ]; then
+            echo "ERROR: no se encontró el .AppImage para patchear"
+            exit 1
+          fi
+          echo "Patcheando: $APPIMG"
+
+          # 1) Extract
+          chmod +x "$APPIMG"
+          "$APPIMG" --appimage-extract > /dev/null
+          # squashfs-root es el AppDir extraído
+
+          # 2) Copiar gio modules del sistema al AppDir
+          SYSDIR=/usr/lib/x86_64-linux-gnu/gio/modules
+          if [ ! -d "$SYSDIR" ]; then
+            echo "ERROR: $SYSDIR no existe en el runner — glib-networking install falló"
+            exit 1
+          fi
+          # AppDir uses /usr/lib/ (no arch suffix) según el layout que linuxdeploy
+          # produce con los otros libs (libgio-2.0.so.0 está en usr/lib/ directo).
+          DESTDIR=squashfs-root/usr/lib/gio/modules
+          mkdir -p "$DESTDIR"
+          cp -v "$SYSDIR"/*.so "$DESTDIR"/ 2>&1
+          # giomodule.cache lo regenera GIO si no está, pero copiarlo ahorra
+          # un syscall al arrancar.
+          [ -f "$SYSDIR/giomodule.cache" ] && cp "$SYSDIR/giomodule.cache" "$DESTDIR"/ || true
+          echo "=== bundled GIO modules ==="
+          ls -la "$DESTDIR"
+
+          # 2.5) CRÍTICO: bundlear los WebKit helper binaries (WebKitNetworkProcess,
+          # WebKitWebProcess) que webkit2gtk-4.1 spawnea como subprocesos. linuxdeploy
+          # solo bundlea la lib libwebkit2gtk-4.1.so.0 pero NO esos helpers — webkit
+          # los busca en el path HARDCODED /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/
+          # que existe en Debian/Ubuntu pero NO en Arch (que usa /usr/lib/webkit2gtk-4.1/
+          # sin el suffix arch), Fedora, openSUSE, etc.
+          #
+          # Síntoma sin este fix en Arch/Fedora:
+          #   "Unable to spawn a new child process: Falló al ejecutar el proceso hijo
+          #    /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess"
+          # → launcher en pantalla negra + SIGTRAP.
+          #
+          # Fix: copiar la carpeta completa al AppDir y setear WEBKIT_EXEC_PATH en
+          # el AppRun (paso 3 abajo) para que webkit use los helpers bundleados en
+          # vez del path hardcoded.
+          WEBKIT_HELPERS_SRC=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
+          WEBKIT_HELPERS_DEST=squashfs-root/usr/lib/webkit2gtk-4.1
+          if [ -d "$WEBKIT_HELPERS_SRC" ]; then
+            mkdir -p "$WEBKIT_HELPERS_DEST"
+            # Copia recursiva — incluye WebKitNetworkProcess, WebKitWebProcess,
+            # injected-bundle/libwebkit2gtkinjectedbundle.so, y todo lo demás
+            # que webkit pueda necesitar al runtime.
+            cp -rv "$WEBKIT_HELPERS_SRC"/* "$WEBKIT_HELPERS_DEST"/ 2>&1 | tail -20
+            chmod +x "$WEBKIT_HELPERS_DEST"/WebKit* 2>/dev/null || true
+            echo "=== bundled WebKit helpers ==="
+            ls -la "$WEBKIT_HELPERS_DEST"/ | head -10
+          else
+            echo "ERROR CRÍTICO: $WEBKIT_HELPERS_SRC no existe en runner"
+            exit 1
+          fi
+
+          # 2.6) Bundlear gvfs libs (libgvfscommon.so) que libgvfsdbus.so necesita
+          # como dep. Sin esto el log muestra "libgvfscommon.so: no se puede abrir"
+          # y libgvfsdbus.so falla al cargar (no es crítico pero ensucia logs).
+          for lib in libgvfscommon.so; do
+            for sysloc in /usr/lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu/gvfs /usr/lib/gvfs; do
+              if [ -f "$sysloc/$lib" ]; then
+                cp -v "$sysloc/$lib" squashfs-root/usr/lib/ 2>&1
+                break
+              fi
+            done
+          done
+
+          # 3) Patchear el AppRun hook para exportar GIO_MODULE_DIR + perf vars.
+          #    Append al final del hook. APPDIR ya lo setea el mismo hook arriba.
+          #    Usamos printf en vez de heredoc para no romper la indentación YAML.
+          HOOK=squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh
+          if [ -f "$HOOK" ]; then
+            printf '\n# Ethernal fix: GIO_MODULE_DIR para libsoup/WebKit TLS plugins.\n' >> "$HOOK"
+            printf 'export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"\n' >> "$HOOK"
+            printf '\n# Ethernal perf + black screen fix: webkit2gtk DMABUF y GPU\n' >> "$HOOK"
+            printf '# compositing fallan en muchas combos hardware/driver (NVIDIA,\n' >> "$HOOK"
+            printf '# Intel/Mesa kernel viejo, X11-on-Wayland, VMs/containers).\n' >> "$HOOK"
+            printf '# Fallback a CPU compositing (cairo) garantiza arranque para 100%%\n' >> "$HOOK"
+            printf '# de users. Sandbox off porque solo cargamos contenido confiable.\n' >> "$HOOK"
+            printf 'export WEBKIT_DISABLE_DMABUF_RENDERER=1\n' >> "$HOOK"
+            printf 'export WEBKIT_FORCE_SANDBOX=0\n' >> "$HOOK"
+            printf 'export WEBKIT_DISABLE_COMPOSITING_MODE=1\n' >> "$HOOK"
+            printf '\n# Ethernal fix CRITICO Arch/Fedora/openSUSE: webkit busca\n' >> "$HOOK"
+            printf '# WebKitNetworkProcess/WebKitWebProcess en path hardcoded\n' >> "$HOOK"
+            printf '# /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/ (Debian/Ubuntu only).\n' >> "$HOOK"
+            printf '# En Arch/Fedora/etc ese path no existe y el spawn falla con\n' >> "$HOOK"
+            printf '# "Unable to spawn a new child process". WEBKIT_EXEC_PATH apunta\n' >> "$HOOK"
+            printf '# webkit a los helpers bundleados en el AppImage, funcionando en\n' >> "$HOOK"
+            printf '# cualquier distro independiente del path system.\n' >> "$HOOK"
+            printf 'export WEBKIT_EXEC_PATH="$APPDIR/usr/lib/webkit2gtk-4.1"\n' >> "$HOOK"
+            echo "=== AppRun hook actualizado ==="
+            tail -15 "$HOOK"
+          else
+            echo "WARN: AppRun hook no encontrado, no se pudo setear GIO_MODULE_DIR"
+          fi
+
+          # 4) Re-pack con appimagetool
+          curl -fL --retry 3 -o /tmp/appimagetool \
+            "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x /tmp/appimagetool
+          NEWIMG="${APPIMG}.patched"
+          ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run squashfs-root "$NEWIMG" 2>&1 | tail -10
+          if [ -f "$NEWIMG" ]; then
+            mv "$NEWIMG" "$APPIMG"
+            echo "=== AppImage repacked OK: $(ls -la "$APPIMG") ==="
+            # RE-FIRMAR. "Build Tauri" firmó el AppImage ANTES de este reempaquetado,
+            # así que su .sig ya no corresponde al fichero y el updater de Tauri
+            # rechazaría la actualización (visto en 0.10.6: firma inválida).
+            # OJO: `signer sign` lee TAURI_PRIVATE_KEY / TAURI_PRIVATE_KEY_PASSWORD,
+            # NO los TAURI_SIGNING_* que usa el build; sin este mapeo falla con
+            # "Unable to find the private key".
+            # Se BORRA la firma vieja antes: si la re-firma fallara y quedara la de
+            # Build Tauri, la comprobación de abajo la daría por buena y se publicaría
+            # una firma inválida sin que nadie se enterase.
+            rm -f "$APPIMG.sig"
+            export TAURI_PRIVATE_KEY="$TAURI_SIGNING_PRIVATE_KEY"
+            export TAURI_PRIVATE_KEY_PASSWORD="$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+            "$GITHUB_WORKSPACE/ethernal-client/node_modules/.bin/tauri" signer sign "$APPIMG"
+            if [ ! -s "$APPIMG.sig" ]; then
+              echo "ERROR: no se pudo re-firmar el AppImage; mejor fallar que publicar una firma invalida"
+              exit 1
+            fi
+            echo "=== AppImage re-firmado tras el repack ==="
+          else
+            echo "ERROR: repack falló, dejando el AppImage original (sin fix)"
+          fi
+          rm -rf squashfs-root /tmp/appimagetool
+
+      # Los assets de un GitHub Release NO consumen la cuota de artifacts de Actions
+      # (son dos bolsas distintas). Subir aquí, por job, hace que el release no
+      # dependa de que la cuota de artifacts esté libre — que es justo lo que
+      # tumbó los 4 jobs de v0.9.57 con "Artifact storage quota has been hit".
+      # softprops crea el Release si no existe y le añade assets si ya existe, así
+      # que los 4 jobs en paralelo convergen al mismo Release sin pisarse.
+      # Tauri genera el paquete del updater de macOS SIN version ni arquitectura
+      # ("Ethernal Client.app.tar.gz", igual en Intel y en ARM). Se renombra aqui:
+      #   - para que los dos jobs de macOS no choquen al subirlo al Release (en
+      #     0.10.6 el segundo fallo con 422 already_exists), y
+      #   - para que upload-update.mjs deduzca la arquitectura del NOMBRE, porque
+      #     los binarios se bajan del Release, que no tiene carpetas por plataforma.
+      # Renombrar no toca la firma: va sobre el contenido del fichero.
+      - name: Nombrar el paquete del updater de macOS con su arquitectura
+        if: matrix.platform == 'macos-14'
+        working-directory: ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos
+        run: |
+          set -e
+          VER=$(node -p "require('$GITHUB_WORKSPACE/ethernal-client/package.json').version")
+          case "${{ matrix.target }}" in
+            aarch64-*) ARCH=aarch64 ;;
+            x86_64-*)  ARCH=x64 ;;
+            *) echo "ERROR: arquitectura desconocida: ${{ matrix.target }}"; exit 1 ;;
+          esac
+          SRC="Ethernal Client.app.tar.gz"
+          [ -f "$SRC" ]     || { echo "ERROR: no existe $SRC (falta el target app?)"; exit 1; }
+          [ -f "$SRC.sig" ] || { echo "ERROR: $SRC sin firma"; exit 1; }
+          DST="Ethernal Client_${VER}_${ARCH}.app.tar.gz"
+          mv "$SRC" "$DST"
+          mv "$SRC.sig" "$DST.sig"
+          ls -la
+
+      - name: Publicar instaladores en el Release (solo tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.sig
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.sig
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz.sig
+          fail_on_unmatched_files: false
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Ejecución MANUAL (workflow_dispatch): los instaladores van a un release BORRADOR `prueba-<commit>` para poder
+      # probar un build sin publicar nada. Un borrador no es «latest», no lo ve el público y no dispara ningún
+      # updater. Se hace así porque la cuota de artifacts de la organización se llena (ver el paso de abajo) y los
+      # assets de un Release no cuentan para ella. Los 4 jobs convergen al mismo borrador.
+      - name: Instaladores a un release borrador (solo ejecución manual)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: prueba-${{ github.sha }}
+          name: Prueba ${{ github.sha }}
+          body: Build de prueba (ejecución manual). No es una versión publicada.
+          target_commitish: ${{ github.sha }}
+          draft: true
+          prerelease: true
+          files: |
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # continue-on-error: la cuota de artifacts es un recurso compartido que se
+      # llena solo y se recalcula cada 6-12 h. Que se agote NO debe tumbar un build
+      # que ya compiló bien — los instaladores ya van al Release en el paso de arriba.
+      # Los paquetes del updater de Tauri (*.sig y el .app.tar.gz de macOS) van SOLO a
+      # los artefactos, no al Release de GitHub: Tauri genera el de macOS SIN
+      # arquitectura en el nombre, asi que los jobs de Intel y ARM subian el mismo
+      # 'Ethernal Client.app.tar.gz' y el segundo fallaba con 422 already_exists.
+      # (Y los comentarios no pueden ir dentro de un bloque `path: |`: el CI los lee
+      # como rutas.)
+      - name: Subir artefactos
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact-name }}
+          # Solo los INSTALADORES (no todo bundle/**, que incluía el .app + el AppImage de
+          # ~1.5 GB + el JDK duplicado) → muchísimo menos uso de la cuota de artifacts de
+          # GitHub (lo que la llenó: 123 builds x ~600MB-1.5GB acumulados).
+          path: |
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.sig
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.sig
+            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.sig
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Actualizar releases.json
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        working-directory: ethernal-client
+        run: node scripts/update-server-releases.js
+        env:
+          VITE_SERVER_URL: ${{ env.VITE_SERVER_URL }}
+          ETHERNAL_SERVER_URL: ${{ env.ETHERNAL_SERVER_URL }}
+          MSA_CLIENT_ID: ${{ env.MSA_CLIENT_ID }}
+          MSA_TENANT: ${{ env.MSA_TENANT }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    # El GITHUB_TOKEN por defecto del repo es read-only (Contents: read) → softprops/
+    # action-gh-release daba 403 "Crear Release". contents: write lo habilita para que
+    # el tag cree el GitHub Release. (Los updates igual se publican por upload-update.mjs.)
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Obtener versión del tag
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Descargar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Crear Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ steps.get_version.outputs.VERSION }}
+          body: |
+            ## Cambios en esta versión
+            
+            Ver el changelog para más detalles.
+            
+            ## Descargas
+            
+            - **Windows**: Instalador NSIS para x86_64
+            - **macOS Intel**: DMG para x86_64
+            - **macOS Apple Silicon**: DMG para ARM64
+          files: |
+            artifacts/ethernal-client-windows-x86_64/**/*.exe
+            artifacts/ethernal-client-windows-x86_64/**/*.msi
+            artifacts/ethernal-client-windows-x86_64/**/*.nsis.zip
+            artifacts/ethernal-client-macos-x86_64/**/*.dmg
+            artifacts/ethernal-client-macos-x86_64/**/*.app.tar.gz
+            artifacts/ethernal-client-macos-aarch64/**/*.dmg
+            artifacts/ethernal-client-macos-aarch64/**/*.app.tar.gz
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

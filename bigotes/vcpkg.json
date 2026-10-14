@@ -1,0 +1,19 @@
+{
+    "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+    "name": "ethernal-guardian",
+    "version-string": "0.1.0",
+    "description": "Ethernal Studios — Bigotes Anticheat: cifra/descifra mods en RAM, IPC al loader fork.",
+    "homepage": "https://ethernalstudios.com",
+    "dependencies": [
+        "mbedtls",
+        "miniz",
+        "nlohmann-json",
+        {
+            "name": "curl",
+            "platform": "!windows",
+            "default-features": false,
+            "features": ["ssl"]
+        }
+    ],
+    "builtin-baseline": "cb2981c4e03d421fa03b9bb5044cd1986180e7e4"
+}

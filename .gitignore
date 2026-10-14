@@ -1,0 +1,110 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+server/.env
+src-tauri/.env
+
+.ethernalclient/
+
+credentials
+*.env
+**/credentials*
+server/scratch/
+.env.web/
+.claude/settings.local.json
+
+# JDK 21 bundleado: lo descarga GHA por plataforma antes del build.
+# El archivo lib/modules pesa 134MB y rompe el push (límite GitHub 100MB).
+ethernal-client/src-tauri/resources/java/
+ethernal-client/src/assets/java/
+
+# Build artifacts locales (release-X.Y.Z dirs, buildlogs)
+release-*/
+v*-buildlog.zip
+v*logs/
+.bearer.tmp
+
+# Guardian C++ binarios bundleados — siempre regenerados por CI (build.yml).
+# Los locales (Win build en dev) NO van al repo para evitar drift entre OSes.
+ethernal-client/src-tauri/resources/bigotes/bigotes_anticheat
+ethernal-client/src-tauri/resources/bigotes/bigotes_anticheat.exe
+ethernal-client/src-tauri/resources/bigotes/*-agent.jar
+ethernal-client/src-tauri/resources/bigotes/ethernal_guardian
+ethernal-client/src-tauri/resources/bigotes/ethernal_guardian.exe
+ethernal-client/src-tauri/resources/bigotes/*.dll
+ethernal-client/src-tauri/resources/bigotes/*.dylib
+ethernal-client/src-tauri/resources/bigotes/*.so
+
+# Guardian build/cache local de CMake/vcpkg + VS workspace cache
+bigotes/out/
+bigotes/.vs/
+bigotes/_build*.bat
+bigotes/_configure_build.bat
+bigotes/_build*.log
+
+# Scripts scratch/probe del server (test local, no van al repo)
+server/_findindex.mjs
+server/_preflight.mjs
+server/_probe_*.mjs
+server/_test_*.mjs
+server/upload-result.json
+server/test-bundle/
+
+# Logs/crashes locales del dev (debug runs)
+logsdev*
+rust-logs.txt
+crash-*-client.txt
+fabriclocation
+
+# Notas/guías personales — no canónicas del repo
+XBOX-LIVE-API-REQUEST-GUIDE.md
+PUBLICAR-RELEASE-RUNBOOK.md
+
+# Scripts/estado del deploy web (infra inline, leen secretos de env) — local only
+server/_web_dl_*.mjs
+server/_web_dl_state.json
+_dl_*/
+
+# Otros proyectos colocated en el workspace (no parte del launcher)
+# Anclada a la raíz: sin la barra también ignoraba cualquier directorio llamado `capes` en el
+# árbol (el paquete Java com/ethernal/capes/agent y resources/capes/ del launcher).
+/capes/
+ethernal-capes-mod-1.21.1/
+plan/
+# Proyecto de video Remotion (experimento local, no parte del launcher)
+remotion-video/
+
+# --- FORKS DEL FABRIC LOADER ---------------------------------------------
+# 0.16.14 y 0.17.2 SÍ están trackeados. 0.18.4 y 0.19.3 no lo estaban y tampoco
+# estaban ignorados: un `git clean -fd` corriente —sin -x— se los llevaba, y sus
+# build/libs/*.jar son la ÚNICA copia fuera de producción. Ignorarlos NO los
+# protege de `-x`, pero sí del clean del día a día, que es el que se escribe sin
+# pensar. Lo correcto a medio plazo es commitear las fuentes de los dos.
+
+# Ethernal Cape Agent
+ethernal-cape-agent/build/
+ethernal-cape-agent/.gradle/
+ethernal-client/src-tauri/resources/capes/*.jar
+.test-build

@@ -1,0 +1,50 @@
+{
+  "name": "Ethernal Client",
+  "private": true,
+  "version": "0.10.13",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "node scripts/dev-with-env.js",
+    "tauri:build": "node scripts/build-with-env.js",
+    "setup": "node setup-env.js",
+    "setup:env": "node setup-env.js"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.8.0",
+    "@tauri-apps/plugin-dialog": "~2.4.0",
+    "@tauri-apps/plugin-http": "~2.5.0",
+    "@tauri-apps/plugin-opener": "~2.5.0",
+    "@tauri-apps/plugin-process": "~2.3.0",
+    "@tauri-apps/plugin-updater": "~2.9.0",
+    "@tresjs/cientos": "^5.1.0",
+    "@tresjs/core": "^5.1.0",
+    "canvas-confetti": "^1.9.4",
+    "dotenv": "^17.2.2",
+    "framer-motion": "^12.23.12",
+    "lucide-react": "^0.544.0",
+    "mysql2": "^3.15.3",
+    "node-fetch": "^3.3.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "skin3d": "^0.0.12",
+    "socket.io-client": "^4.8.1",
+    "three": "^0.181.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.13",
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@types/three": "^0.186.0",
+    "@vitejs/plugin-react": "^4.6.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.13",
+    "typescript": "~5.8.3",
+    "vite": "^7.0.4"
+  }
+}
