@@ -17,6 +17,9 @@
     #pragma comment(lib, "winhttp.lib")
 #else
     #include <curl/curl.h>
+    #include <unistd.h>
+    #include <cstdlib>
+    #include <string>
 #endif
 
 namespace eth::net {
@@ -90,6 +93,36 @@ std::string wide_to_narrow(std::wstring_view w) {
 }
 
 #endif // _WIN32
+
+#if !defined(_WIN32)
+// Paquete de certificados raíz del sistema. La libcurl de vcpkg lleva compilada la ruta del runner del CI (Ubuntu):
+// /etc/ssl/certs/ca-certificates.crt. En Fedora y derivadas (Bazzite, Nobara), RHEL u openSUSE el paquete vive en otro
+// sitio y curl fallaba con «Problem with the SSL CA cert (path? access rights?)»: sin handshake no hay mods cifrados,
+// y el respaldo en claro está cerrado para los jugadores (403). Se usa el primero que exista, igual que hace Go en
+// crypto/x509. SSL_CERT_FILE / CURL_CA_BUNDLE mandan si el usuario los define. nullptr = el valor compilado de curl.
+const char* system_ca_bundle() {
+    static const std::string chosen = [] {
+        for (const char* var : {"SSL_CERT_FILE", "CURL_CA_BUNDLE"}) {
+            const char* value = std::getenv(var);
+            if (value && *value && access(value, R_OK) == 0) return std::string(value);
+        }
+        static const char* const candidates[] = {
+            "/etc/ssl/certs/ca-certificates.crt",                // Debian/Ubuntu, Arch, Gentoo, NixOS, Alpine
+            "/etc/pki/tls/certs/ca-bundle.crt",                  // Fedora, RHEL, CentOS
+            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // Fedora/RHEL 7+
+            "/etc/ssl/ca-bundle.pem",                            // openSUSE
+            "/etc/ssl/certs/ca-bundle.crt",                      // Fedora (vía el enlace /etc/ssl/certs)
+            "/etc/pki/tls/cacert.pem",                           // OpenELEC
+            "/etc/ssl/cert.pem",                                 // macOS, Alpine, Void
+        };
+        for (const char* candidate : candidates) {
+            if (access(candidate, R_OK) == 0) return std::string(candidate);
+        }
+        return std::string();
+    }();
+    return chosen.empty() ? nullptr : chosen.c_str();
+}
+#endif
 
 } // anonymous namespace
 
@@ -392,6 +425,7 @@ struct HttpClient::Impl {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
         curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
+        if (const char* ca = system_ca_bundle()) curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
 
         // Método.
         if (method == "POST") {

@@ -1,9 +1,12 @@
 name: Build Multiplataforma
 
+# Cada push a main es una versión (el repo de CI solo recibe snapshots de release). La versión sale de
+# ethernal-client/package.json y el job prepare-release crea el tag vX.Y.Z y su Release. No se dispara por
+# tag a propósito: GitHub solo deja reusar cachés entre ejecuciones si se guardaron en la rama principal,
+# y sin caché cada build recompilaba ~500 crates de Rust y OpenSSL/curl desde cero (~22 min por versión).
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
 
 env:
@@ -20,8 +23,36 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
 
 jobs:
-  # Banco de pruebas del agente de capas (ethernal-cape-agent). Un test rojo bloquea el job `build`
-  # (y con él la release) a propósito: significa que el agente dejó de funcionar con alguna authlib.
+  # Crea el Release (y su tag) ANTES de los builds para que los 4 jobs no compitan por crearlo. Si la versión ya
+  # existe (se recompila tras un fallo), se reusa y se mueve el tag al commit nuevo; los builds sobrescriben sus ficheros.
+  prepare-release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Versión, tag y Release
+        id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          V=$(node -p "require('./ethernal-client/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "El Release v$V ya existe: se mueve su tag a $GITHUB_SHA y los builds reemplazan sus ficheros"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v$V" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$V" --notes "Ethernal Client v$V"
+          fi
+
+  # Banco de pruebas del agente de capas (ethernal-cape-agent). Corre EN PARALELO con los builds para no
+  # retrasarlos: un test rojo marca la ejecución en rojo y esa versión no se sube al updater.
   cape-agent-tests:
     name: Ethernal Cape Agent (banco de pruebas)
     runs-on: ubuntu-22.04
@@ -61,7 +92,9 @@ jobs:
           fi
 
   build:
-    needs: cape-agent-tests
+    needs: prepare-release
+    # En ejecución manual prepare-release se salta; los builds corren igual (van al release borrador de abajo).
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +159,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Las ~500 dependencias de Rust casi nunca cambian entre versiones: sin caché eran 9-10 min de los 15 que
+      # tardaba Windows. Solo guarda las dependencias (no el crate del launcher ni los instaladores).
+      - name: Caché de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ethernal-client/src-tauri -> target
+          key: ${{ matrix.target }}
+
       # JDK para compilar el agente in-JVM de Bigotes Anticheat (bigotes-agent.jar).
       # Java puro → mismo jar en todas las plataformas.
       - name: Setup Java (agente in-JVM)
@@ -165,6 +206,22 @@ jobs:
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgGitCommitId: cb2981c4e03d421fa03b9bb5044cd1986180e7e4
+
+      # Caché binaria de vcpkg: sin ella OpenSSL, curl y mbedtls se compilan desde el código fuente en cada build
+      # (~3 min en Linux y macOS). La clave lleva run_id para guardar siempre la última (si cambia el compilador del
+      # runner, vcpkg recompila y la caché se renueva sola); restore-keys recupera la más reciente.
+      - name: Caché de vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-bincache
+          key: vcpkg-${{ matrix.target }}-${{ hashFiles('bigotes/vcpkg.json', 'bigotes/cmake/triplets/**') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.target }}-${{ hashFiles('bigotes/vcpkg.json', 'bigotes/cmake/triplets/**') }}-
+
+      - name: Usar la caché binaria de vcpkg
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/vcpkg-bincache"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TEMP/vcpkg-bincache,readwrite" >> "$GITHUB_ENV"
 
       - name: Configure Bigotes Anticheat CMake (Linux)
         if: matrix.platform == 'ubuntu-22.04'
@@ -718,11 +775,14 @@ jobs:
           mv "$SRC.sig" "$DST.sig"
           ls -la
 
-      - name: Publicar instaladores en el Release (solo tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v1
+      # overwrite_files: si se recompila una versión, sus ficheros se REEMPLAZAN. Con v1 el reintento de 0.10.15 dio 422
+      # y el Release se quedó con el AppImage del primer intento.
+      - name: Publicar instaladores en el Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: v${{ needs.prepare-release.outputs.version }}
+          overwrite_files: true
           files: |
             ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
             ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
@@ -740,12 +800,12 @@ jobs:
 
       # Ejecución MANUAL (workflow_dispatch): los instaladores van a un release BORRADOR `prueba-<commit>` para poder
       # probar un build sin publicar nada. Un borrador no es «latest», no lo ve el público y no dispara ningún
-      # updater. Se hace así porque la cuota de artifacts de la organización se llena (ver el paso de abajo) y los
+      # updater. Se hace así porque la cuota de artifacts de la organización se llena y los
       # assets de un Release no cuentan para ella. Los 4 jobs convergen al mismo borrador.
       - name: Instaladores a un release borrador (solo ejecución manual)
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: prueba-${{ github.sha }}
           name: Prueba ${{ github.sha }}
@@ -759,98 +819,5 @@ jobs:
             ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
             ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
           fail_on_unmatched_files: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # continue-on-error: la cuota de artifacts es un recurso compartido que se
-      # llena solo y se recalcula cada 6-12 h. Que se agote NO debe tumbar un build
-      # que ya compiló bien — los instaladores ya van al Release en el paso de arriba.
-      # Los paquetes del updater de Tauri (*.sig y el .app.tar.gz de macOS) van SOLO a
-      # los artefactos, no al Release de GitHub: Tauri genera el de macOS SIN
-      # arquitectura en el nombre, asi que los jobs de Intel y ARM subian el mismo
-      # 'Ethernal Client.app.tar.gz' y el segundo fallaba con 422 already_exists.
-      # (Y los comentarios no pueden ir dentro de un bloque `path: |`: el CI los lee
-      # como rutas.)
-      - name: Subir artefactos
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact-name }}
-          # Solo los INSTALADORES (no todo bundle/**, que incluía el .app + el AppImage de
-          # ~1.5 GB + el JDK duplicado) → muchísimo menos uso de la cuota de artifacts de
-          # GitHub (lo que la llenó: 123 builds x ~600MB-1.5GB acumulados).
-          path: |
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.sig
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.sig
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.sig
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Actualizar releases.json
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        working-directory: ethernal-client
-        run: node scripts/update-server-releases.js
-        env:
-          VITE_SERVER_URL: ${{ env.VITE_SERVER_URL }}
-          ETHERNAL_SERVER_URL: ${{ env.ETHERNAL_SERVER_URL }}
-          MSA_CLIENT_ID: ${{ env.MSA_CLIENT_ID }}
-          MSA_TENANT: ${{ env.MSA_TENANT }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY }}
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    # El GITHUB_TOKEN por defecto del repo es read-only (Contents: read) → softprops/
-    # action-gh-release daba 403 "Crear Release". contents: write lo habilita para que
-    # el tag cree el GitHub Release. (Los updates igual se publican por upload-update.mjs.)
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout código
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Obtener versión del tag
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Descargar artefactos
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Crear Release
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Release ${{ steps.get_version.outputs.VERSION }}
-          body: |
-            ## Cambios en esta versión
-            
-            Ver el changelog para más detalles.
-            
-            ## Descargas
-            
-            - **Windows**: Instalador NSIS para x86_64
-            - **macOS Intel**: DMG para x86_64
-            - **macOS Apple Silicon**: DMG para ARM64
-          files: |
-            artifacts/ethernal-client-windows-x86_64/**/*.exe
-            artifacts/ethernal-client-windows-x86_64/**/*.msi
-            artifacts/ethernal-client-windows-x86_64/**/*.nsis.zip
-            artifacts/ethernal-client-macos-x86_64/**/*.dmg
-            artifacts/ethernal-client-macos-x86_64/**/*.app.tar.gz
-            artifacts/ethernal-client-macos-aarch64/**/*.dmg
-            artifacts/ethernal-client-macos-aarch64/**/*.app.tar.gz
-          draft: false
-          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
