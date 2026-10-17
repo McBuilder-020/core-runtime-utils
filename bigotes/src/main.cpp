@@ -13,6 +13,7 @@
 // F1 acepta ambos por argv para facilitar test manual.
 
 #include "eth/version.hpp"
+#include "eth/capture/metadata.hpp"
 #include "eth/log.hpp"
 #include "eth/ipc/frame.hpp"
 #include "eth/ipc/pipe_server.hpp"
@@ -492,6 +493,8 @@ static int run_scan_pid(const CliArgs& args) {
 // main
 // ─────────────────────────────────────────────────────────────────────────────
 int main(int argc, char** argv) {
+    const int capture_status = eth::capture::run_cli(argc, argv);
+    if (capture_status >= 0) return capture_status;
     install_signal_handlers();
 
     // Security gate: anti-debug check antes de hacer nada. Si detecta debugger,

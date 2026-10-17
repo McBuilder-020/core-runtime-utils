@@ -66,7 +66,7 @@ const SNAP_SPRING = { type: 'spring' as const, stiffness: 420, damping: 36, velo
 // Los botones de la tarjeta mini comparten esta clase: mismo tamaño siempre, sin que uno
 // pueda crecer por llevar texto. Solo icono (el nombre va en title/aria-label).
 const MINI_BTN =
-  'w-7 h-7 rounded-lg bg-white/[0.11] hover:bg-white/[0.16] text-[#c0c6d6] hover:text-[#e3e2e7] flex items-center justify-center flex-shrink-0 transition-all duration-200 cursor-pointer active:scale-[0.98]';
+  'w-7 h-7 rounded-lg bg-white/[0.075] hover:bg-white/[0.12] text-white/60 hover:text-white flex items-center justify-center flex-shrink-0 transition-all duration-200 cursor-pointer active:scale-[0.98]';
 
 const readCorner = (): Corner => {
   try {
@@ -171,12 +171,12 @@ function MiniDownloadCard({ imageUrl, name, message, status, progress, isAbortin
           <div className="w-11 h-11 rounded-lg bg-white/[0.11] flex-shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-[#e3e2e7] tracking-tight truncate">
+          <p className="text-sm font-bold text-white tracking-tight truncate">
             {(name || t('downloadModal.downloading')).replace(/\.+$/, '')}
           </p>
           <p
             className={`text-xs font-medium ${
-              status === 'error' ? 'text-[#c47a7a] line-clamp-2' : 'text-[#c0c6d6] truncate'
+              status === 'error' ? 'text-[#c47a7a] line-clamp-2' : 'text-[#8b91a0] truncate'
             }`}
           >
             {message}
@@ -208,10 +208,10 @@ function MiniDownloadCard({ imageUrl, name, message, status, progress, isAbortin
 
       {(status === 'downloading' || status === 'completed') && (
         <div className="flex items-center gap-3">
-          <div className="flex-1 h-1.5 bg-black/20 rounded-lg overflow-hidden">
+          <div className="flex-1 h-1.5 bg-white/[0.075] rounded-lg overflow-hidden">
             <motion.div
               className={`h-full rounded-lg transition-colors duration-500 ${
-                status === 'completed' ? 'bg-[#4f9e79]' : 'bg-[#aac7ff]'
+                status === 'completed' ? 'bg-[#4f9e79]' : 'download-mini-progress bg-white/90'
               }`}
               initial={false}
               animate={{ width: `${progress}%` }}
@@ -340,7 +340,10 @@ export default function DownloadModal({
         const next = [...prev, { ts: Date.now(), text }];
         return next.length > 200 ? next.slice(-200) : next;
       });
-    }).then((fn) => { unlisten = fn; });
+    }).then((fn) => {
+      if (!mounted) fn();
+      else unlisten = fn;
+    });
 
     return () => {
       mounted = false;

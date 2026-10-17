@@ -92,6 +92,8 @@ endif()
 # Evita compilar dos veces los mismos .cpp y mantiene la lógica de bundle/
 # crypto en un solo lugar testeable.
 add_library(eth_core STATIC
+    src/capture/metadata.cpp
+    src/capture/ffi.cpp
     # IPC layer
     src/ipc/frame.cpp
     src/ipc/pipe_server.cpp
@@ -167,6 +169,7 @@ endif()
 # ─────────────────────────────────────────────────────────────────────────────
 add_executable(bigotes_anticheat
     src/main.cpp
+    src/capture/cli.cpp
 )
 target_link_libraries(bigotes_anticheat PRIVATE eth_core)
 

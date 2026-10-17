@@ -8,11 +8,13 @@ import { SocketProvider } from "./contexts/SocketContext";
 import { initRenderProfile } from "./utils/renderProfile";
 import { initTheme } from "./utils/theme";
 import { initHalloween } from "./utils/halloween";
+import { initChristmas } from "./utils/christmas";
 
 // Síncrono y lo primero de todo: la clase del tema tiene que estar en <html>
 // antes de que se pinte nada, o se ve un fogonazo de cristal al arrancar en
 // modo sólido. No toca red ni backend, así que no hay motivo para esperarlo.
 initTheme();
+initChristmas();
 initHalloween();
 
 const isDevelopment = import.meta.env.DEV === true && import.meta.env.MODE === 'development';

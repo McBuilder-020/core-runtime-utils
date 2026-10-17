@@ -889,8 +889,18 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
   const downloadModsAndPlay = async (inst: any) => {
     if (launchBusy) return;
     let aborted = false;
+    let launchAnim: number | undefined;
+    let unlisten: (() => void) | undefined;
+    const stopLaunchAnim = () => {
+      if (launchAnim !== undefined) { window.clearInterval(launchAnim); launchAnim = undefined; }
+    };
     const onAbort = () => {
       aborted = true;
+      stopLaunchAnim();
+      unlisten?.();
+      unlisten = undefined;
+      setDownloadingInstance(null);
+      setLaunchingInstance(null);
     };
     window.addEventListener('launch-aborted', onAbort);
 
@@ -909,8 +919,8 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
       // Barra unificada: 0-5 setup, 5-65 mods (struct), 65-72 client jar,
       // 72-80 java init, 80-97 launching (anim gradual), 100 OK.
       let lastUiPct = 0;
-      let launchAnim: number | undefined;
       const bumpTo = (target: number, msg: string) => {
+        if (aborted) return;
         if (target > lastUiPct) {
           lastUiPct = target;
           onShowDownloadModal(true, target, 'downloading', msg, inst.id);
@@ -919,8 +929,9 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
         }
       };
       const startLaunchAnimation = () => {
-        if (launchAnim) return;
+        if (aborted || launchAnim) return;
         launchAnim = window.setInterval(() => {
+          if (aborted) { stopLaunchAnim(); return; }
           if (lastUiPct < 97) {
             lastUiPct += 1;
             onShowDownloadModal(true, lastUiPct, 'downloading', t('instanceList.launchingMinecraft'), inst.id);
@@ -930,14 +941,9 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
           }
         }, 500);
       };
-      const stopLaunchAnim = () => {
-        if (launchAnim) { window.clearInterval(launchAnim); launchAnim = undefined; }
-      };
-
-      let unlisten: (() => void) | undefined;
-
       try {
         unlisten = await listen<unknown>('download-progress', (event) => {
+          if (aborted) return;
           const p: any = event.payload;
           if (p && typeof p === 'object') {
             const realPct = typeof p.percent === 'number' && !isNaN(p.percent) ? p.percent : 0;
@@ -975,6 +981,7 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
           useFabric: inst.fabric,
           memoryMB: inst.memoryAllocation ? parseInt(inst.memoryAllocation) || 4096 : 4096
         });
+        if (aborted) return;
         console.log(`✅ Resultado del lanzamiento:`, launchResult);
 
         // Registrar tiempo de juego exitoso
@@ -1059,11 +1066,6 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
       }, isAbort ? 1000 : 3000);
     } finally {
       window.removeEventListener('launch-aborted', onAbort);
-      if (aborted) {
-        setDownloadingInstance(null);
-        setLaunchingInstance(null);
-        onShowDownloadModal(false, 0, 'completed', '');
-      }
     }
   };
 

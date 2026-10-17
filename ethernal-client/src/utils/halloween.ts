@@ -32,6 +32,7 @@ export function getHalloweenMode(): HalloweenMode {
  * Determina si la temática de Halloween debe estar activa en este momento.
  */
 export function isHalloweenActive(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement.classList.contains('christmas-theme')) return false;
   const mode = getHalloweenMode();
   if (mode === 'force_on') return true;
   if (mode === 'force_off') return false;

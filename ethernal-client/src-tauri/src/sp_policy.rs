@@ -10,6 +10,11 @@
 //!
 //! Si el API no responde al lanzar se usa la última política conocida (`sp-policy.cache.json`); sin
 //! caché, todo permitido (una instancia sin switches no se restringe por un fallo de red).
+//!
+//! Los metadatos empiezan activados; `captureMetadataEnabled` del API puede desactivarlos
+//! por instancia. No se guarda en caché ni se agrega al formato firmado que consume Bigotes.
+//! Excepción de desarrollo: ETH_CAPTURE_METADATA_TEST=1 permite probar el watcher sin política API.
+//! El override se ignora por completo en compilaciones release.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,10 +28,43 @@ const POLICY_FILE: &str = "sp-policy.json";
 const CACHE_FILE: &str = "sp-policy.cache.json";
 const POLL_SECS: u64 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {
     pub block: bool,
     pub mods: bool,
+    pub capture_metadata: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            block: false,
+            mods: false,
+            capture_metadata: true,
+        }
+    }
+}
+
+fn capture_enabled(value: &serde_json::Value) -> bool {
+    value
+        .get("captureMetadataEnabled")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(true)
+}
+
+fn capture_test_requested() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        std::env::var("ETH_CAPTURE_METADATA_TEST").is_ok_and(|value| value == "1")
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
+fn capture_for_runtime(api_enabled: bool, test_requested: bool) -> bool {
+    api_enabled || (cfg!(debug_assertions) && test_requested)
 }
 
 /// Escribe `sp-policy.json` firmado. Una instancia por lanzamiento: la clave no se reutiliza.
@@ -114,8 +152,15 @@ pub async fn fetch(instance_id: &str, username: &str) -> Result<Policy, String> 
     }
     let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     Ok(Policy {
-        block: v.get("blockSingleplayer").and_then(|x| x.as_bool()).unwrap_or(false),
-        mods: v.get("disableModsSingleplayer").and_then(|x| x.as_bool()).unwrap_or(false),
+        block: v
+            .get("blockSingleplayer")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        mods: v
+            .get("disableModsSingleplayer")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        capture_metadata: capture_enabled(&v),
     })
 }
 
@@ -125,6 +170,8 @@ fn read_cache(state_dir: &Path) -> Option<Policy> {
     Some(Policy {
         block: v.get("block")?.as_bool()?,
         mods: v.get("mods")?.as_bool()?,
+        // No local override: the default applies until the API provides an explicit value.
+        capture_metadata: true,
     })
 }
 
@@ -135,7 +182,7 @@ fn write_cache(state_dir: &Path, p: Policy) {
 
 /// Política con la que arranca el juego: la del API; si falla, la última conocida; si no hay, todo permitido.
 pub async fn initial(instance_id: &str, username: &str, state_dir: &Path) -> Policy {
-    match fetch(instance_id, username).await {
+    let mut policy = match fetch(instance_id, username).await {
         Ok(p) => {
             write_cache(state_dir, p);
             p
@@ -145,11 +192,21 @@ pub async fn initial(instance_id: &str, username: &str, state_dir: &Path) -> Pol
             println!(
                 "[sp] no se pudo consultar la política de singleplayer ({}): se usa {}",
                 e,
-                if cached.is_some() { "la última conocida" } else { "'todo permitido'" }
+                if cached.is_some() {
+                    "la última conocida"
+                } else {
+                    "'todo permitido'"
+                }
             );
             cached.unwrap_or_default()
         }
+    };
+    if capture_test_requested() {
+        println!("[captures] Modo de prueba de desarrollo: atribución local activa sin política API para {}", instance_id);
     }
+    policy.capture_metadata =
+        capture_for_runtime(policy.capture_metadata, capture_test_requested());
+    policy
 }
 
 /// Mantiene la política al día mientras el juego corre: cada pocos segundos consulta el API y, si cambió,
@@ -161,6 +218,7 @@ pub async fn sync_loop(
     state_dir: PathBuf,
     mut current: Policy,
     stop: Arc<AtomicBool>,
+    capture_metadata: Arc<AtomicBool>,
 ) {
     loop {
         tokio::time::sleep(Duration::from_secs(POLL_SECS)).await;
@@ -168,17 +226,37 @@ pub async fn sync_loop(
             return;
         }
         match fetch(&instance_id, &username).await {
-            Ok(p) if p != current => {
+            Ok(mut p) => {
+                // Local media writes are controlled per launched instance, independently of Bigotes.
+                p.capture_metadata =
+                    capture_for_runtime(p.capture_metadata, capture_test_requested());
+                capture_metadata.store(p.capture_metadata, Ordering::SeqCst);
+                if p == current {
+                    continue;
+                }
+                // Remember the API decision even if writing Bigotes' unrelated singleplayer
+                // policy fails. A later network failure must not undo an explicit disable.
+                let singleplayer_changed = p.block != current.block || p.mods != current.mods;
+                current.capture_metadata = p.capture_metadata;
+                write_cache(&state_dir, p);
+                if !singleplayer_changed {
+                    continue;
+                }
                 println!(
                     "[sp] política de singleplayer cambió en {}: bloquear={} apagar mods={}",
                     instance_id, p.block, p.mods
                 );
                 if writer.write(p).is_ok() {
-                    write_cache(&state_dir, p);
                     current = p;
                 }
             }
-            _ => {}
+            Err(_) => {
+                // Keep the most recent API decision for this running session; initially enabled.
+                capture_metadata.store(
+                    capture_for_runtime(current.capture_metadata, capture_test_requested()),
+                    Ordering::SeqCst,
+                );
+            }
         }
     }
 }
@@ -226,7 +304,10 @@ mod tests {
     fn hmac_con_clave_larga_se_reduce_con_sha256() {
         // RFC 4231, caso 6: clave de 131 bytes de 0xaa.
         let key = [0xaau8; 131];
-        let mac = hmac_sha256(&key, b"Test Using Larger Than Block-Size Key - Hash Key First");
+        let mac = hmac_sha256(
+            &key,
+            b"Test Using Larger Than Block-Size Key - Hash Key First",
+        );
         assert_eq!(
             to_hex(&mac),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
@@ -242,8 +323,17 @@ mod tests {
             dir,
             rev: AtomicU64::new(0),
         };
-        let json = w.render(Policy { block: true, mods: false }, 42);
-        assert!(json.starts_with("{\"v\":1,\"rev\":42,\"block\":true,\"mods\":false,\"inst\":\"tests\",\"mac\":\""));
+        let json = w.render(
+            Policy {
+                block: true,
+                mods: false,
+                ..Policy::default()
+            },
+            42,
+        );
+        assert!(json.starts_with(
+            "{\"v\":1,\"rev\":42,\"block\":true,\"mods\":false,\"inst\":\"tests\",\"mac\":\""
+        ));
         let canonical = "v=1;rev=42;block=1;mods=0;inst=tests";
         let mac = to_hex(&hmac_sha256(&[7u8; 32], canonical.as_bytes()));
         assert!(json.contains(&mac));
@@ -256,5 +346,56 @@ mod tests {
         let b = w.next_rev();
         let c = w.next_rev();
         assert!(a < b && b < c);
+    }
+
+    #[test]
+    fn capture_metadata_policy_defaults_and_explicit_disable() {
+        assert!(Policy::default().capture_metadata);
+        assert!(capture_enabled(&serde_json::json!({})));
+        assert!(!capture_enabled(
+            &serde_json::json!({"captureMetadataEnabled": false})
+        ));
+        assert!(capture_enabled(
+            &serde_json::json!({"captureMetadataEnabled": true})
+        ));
+    }
+
+    #[test]
+    fn capture_runtime_test_override_is_limited_to_debug_builds() {
+        assert!(!capture_for_runtime(false, false));
+        assert!(capture_for_runtime(true, false));
+        assert_eq!(capture_for_runtime(false, true), cfg!(debug_assertions));
+        assert!(capture_for_runtime(true, true));
+    }
+
+    #[test]
+    fn capture_metadata_is_never_restored_from_local_cache() {
+        let root =
+            std::env::temp_dir().join(format!("eth-capture-policy-{}", rand::random::<u64>()));
+        let first = root.join("first");
+        let second = root.join("second");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        write_cache(
+            &first,
+            Policy {
+                capture_metadata: false,
+                ..Policy::default()
+            },
+        );
+        write_cache(&second, Policy::default());
+        assert!(read_cache(&first).unwrap().capture_metadata);
+        assert!(read_cache(&second).unwrap().capture_metadata);
+        assert!(std::fs::read_to_string(second.join(CACHE_FILE))
+            .unwrap()
+            .find("captureMetadataEnabled")
+            .is_none());
+        std::fs::write(
+            first.join(CACHE_FILE),
+            r#"{"block":false,"mods":false,"captureMetadataEnabled":false}"#,
+        )
+        .unwrap();
+        assert!(read_cache(&first).unwrap().capture_metadata);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

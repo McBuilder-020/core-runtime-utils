@@ -1228,12 +1228,14 @@ checksum = "dea2df4cf52843e0452895c455a1a2cfbb842a1e7329671acf418fdc53ed4c59"
 
 [[package]]
 name = "ethernal-client"
-version = "0.10.14"
+version = "0.10.15"
 dependencies = [
  "aes-gcm",
  "arboard",
  "base64 0.22.1",
+ "cc",
  "chrono",
+ "crc32fast",
  "dirs 5.0.1",
  "discord-rich-presence",
  "dotenvy",

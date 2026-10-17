@@ -1,3 +1,4 @@
+import ChristmasLights from './ChristmasLights';
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -82,6 +83,7 @@ interface LauncherConfig {
     custom_java_args: boolean;
     custom_game_args?: boolean;
     close_on_launch?: boolean;
+    capture_directories?: string[];
   };
 }
 
@@ -92,6 +94,7 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
   const [activeSection, setActiveSection] = useState<'general' | 'java' | 'advanced'>('general');
   const [config, setConfig] = useState<LauncherConfig | null>(null);
   const [initialConfig, setInitialConfig] = useState<LauncherConfig | null>(null);
+  const [captureStatus, setCaptureStatus] = useState<{ native_video_available: boolean; directories: string[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +111,18 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
   const [initialLanguage, setInitialLanguage] = useState<Language>(language);
   const [pendingLanguage, setPendingLanguage] = useState<Language>(language);
   const isSavedRef = useRef(false);
+
+  useEffect(() => {
+    if (!config) return;
+    let active = true;
+    setCaptureStatus(null);
+    const timer = setTimeout(() => {
+      invoke<{ native_video_available: boolean; directories: string[] }>('get_capture_metadata_status', {
+        directories: config.advanced.capture_directories ?? [],
+      }).then(status => { if (active) setCaptureStatus(status); }).catch(() => { if (active) setCaptureStatus(null); });
+    }, 500);
+    return () => { active = false; clearTimeout(timer); };
+  }, [config?.advanced.capture_directories]);
 
   useEffect(() => {
     setInitialLanguage(language);
@@ -259,6 +274,7 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
     <div className="flex flex-1 overflow-hidden h-full gap-4 w-full">
       {/* Settings Sidebar */}
       <aside className="w-64 flex-shrink-0 flex flex-col p-3.5 bg-white/[0.05] rounded-lg shadow-xl relative overflow-hidden">
+        <ChristmasLights corners={['top-left', 'bottom-left']} />
         {isHalloween && (
           <>
             <div className="absolute top-0 left-0 w-20 h-20 pointer-events-none text-white/80 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] z-20 select-none">
@@ -316,6 +332,7 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
 
       {/* Main Content Area */}
       <main className="flex-1 p-2 md:p-3 overflow-y-auto h-full flex flex-col justify-between relative overflow-hidden">
+        <ChristmasLights corners={['top-right', 'bottom-right']} />
         {isHalloween && (
           <>
             <div className="absolute top-0 right-0 w-24 h-24 pointer-events-none text-white/80 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] z-20 scale-x-[-1] select-none">
@@ -457,6 +474,24 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
                           <span className="liquid-glass-switch-slider"></span>
                         </label>
                       </div>
+                    </div>
+                  </section>
+                  <section className="space-y-1.5 relative z-10">
+                    <h3 className="text-[11px] font-semibold text-white/40 tracking-widest uppercase ml-2">{t('settings.captureMetadata')}</h3>
+                    <div className="bg-white/[0.05] rounded-lg p-4 shadow-sm space-y-4">
+                      <p className="text-xs text-white/70">{t('settings.captureMetadataDescription')}</p>
+                      <p className="text-xs text-white/50">{t('settings.captureMetadataScope')}</p>
+                      <label className="block text-xs text-white/70 space-y-2">
+                        <span>{t('settings.captureDirectories')}</span>
+                        <textarea rows={3} className="block w-full bg-black/20 rounded-md p-2 text-white" spellCheck={false}
+                          value={(config.advanced.capture_directories ?? []).join('\n')}
+                          onChange={e => updateAdvancedConfig({ capture_directories: e.target.value.split('\n') })} />
+                      </label>
+                      <p role="status" className="text-xs text-white/60">{t(captureStatus ? (captureStatus.native_video_available ? 'settings.captureVideoReady' : 'settings.captureVideoMissing') : 'settings.captureChecking')}</p>
+                      {captureStatus && <details className="text-xs text-white/50">
+                        <summary className="cursor-pointer">{t('settings.captureDetectedDirectories')}</summary>
+                        <ul className="mt-2 space-y-1 break-all">{captureStatus.directories.map(path => <li key={path}>{path}</li>)}</ul>
+                      </details>}
                     </div>
                   </section>
                 </motion.div>

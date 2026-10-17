@@ -1,7 +1,7 @@
 {
   "name": "Ethernal Client",
   "private": true,
-  "version": "0.10.14",
+  "version": "0.10.15",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "node scripts/dev-with-env.js",
+    "tauri:dev:captures": "node scripts/dev-captures.mjs",
     "tauri:build": "node scripts/build-with-env.js",
     "setup": "node setup-env.js",
     "setup:env": "node setup-env.js"

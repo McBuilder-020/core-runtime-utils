@@ -19,6 +19,7 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
   const [updateObj, setUpdateObj] = useState<Update | null>(null);
   const [isChecking, setIsChecking] = useState(true);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isInstalling, setIsInstalling] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string>('');
@@ -87,22 +88,20 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
 
   const downloadUpdate = async () => {
     const update = updateObjRef.current;
-    if (!update) return;
+    if (!update || isDownloadingRef.current) return;
 
     try {
+      isDownloadingRef.current = true;
       setIsDownloading(true);
+      setIsInstalling(false);
       setError(null);
       setDownloadProgress(0);
-
-      // Cerrar procesos auxiliares (anticheat/guardian) antes de aplicar update
-      try {
-        await invoke('prepare_for_update');
-      } catch { /* ignorar */ }
+      setContentLength(0);
 
       let downloaded = 0;
       let total = 0;
 
-      await update.downloadAndInstall((event) => {
+      await update.download((event) => {
         switch (event.event) {
           case 'Started':
             total = event.data.contentLength ?? 0;
@@ -112,8 +111,6 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
             downloaded += event.data.chunkLength;
             if (total > 0) {
               setDownloadProgress(Math.min(100, (downloaded / total) * 100));
-            } else {
-              setDownloadProgress((prev) => Math.min(95, prev + 1));
             }
             break;
           case 'Finished':
@@ -122,14 +119,21 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
         }
       });
 
-      // En Windows, con installMode "passive", el updater actualiza silenciosamente.
-      // Relanzamos la app para aplicar la nueva versión.
+      setIsInstalling(true);
+
+      // Cerrar los auxiliares justo antes de instalar, con la descarga verificada.
+      await invoke('prepare_for_update');
+      // Windows instala sin ventana y relanza el launcher automáticamente.
+      await update.install();
+      // macOS/Linux necesitan relanzar la app tras instalar.
       await relaunch();
 
     } catch (err: any) {
       console.error('Error descargando actualización:', err);
       setError(err?.message || 'Error descargando actualización');
+      isDownloadingRef.current = false;
       setIsDownloading(false);
+      setIsInstalling(false);
     }
   };
 
@@ -159,7 +163,7 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
         className="bg-[#141417]/93 backdrop-blur-2xl saturate-150 p-6 rounded-lg max-w-lg w-full shadow-2xl flex flex-col overflow-hidden relative"
       >
         <AnimatePresence mode="wait">
-          {updateObj && !isDownloading && (
+          {updateObj && !isDownloading && !error && (
             <motion.div
               key="update-available"
               initial={{ opacity: 0, y: 12 }}
@@ -245,11 +249,11 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
               {/* Header */}
               <div className="flex items-center gap-3 pb-4 border-b border-white/10">
                 <div className="w-9 h-9 rounded-lg bg-white/[0.11] flex items-center justify-center text-white">
-                  <Download className="w-5 h-5 animate-pulse" />
+                  {isInstalling ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5 animate-pulse" />}
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-white tracking-tight">
-                    {t('updater.downloading')}
+                    {t(isInstalling ? 'updater.installing' : 'updater.downloading')}
                   </h2>
                   <p className="text-xs text-[#8b91a0]">
                     v{updateObj?.version || ''}
@@ -261,14 +265,16 @@ const Updater: React.FC<UpdaterProps> = ({ onUpdateComplete, onSkipUpdate }) => 
               <div className="bg-white/[0.075] rounded-lg p-5 space-y-3">
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[#8b91a0] font-medium">{t('updater.progress')}</span>
-                  <span className="font-bold text-white text-sm">{Math.round(downloadProgress)}%</span>
+                  <span className="font-bold text-white text-sm">
+                    {contentLength > 0 || downloadProgress === 100 ? `${Math.floor(downloadProgress)}%` : t('updater.downloading')}
+                  </span>
                 </div>
 
                 <div className="w-full h-2.5 bg-black/20 rounded-lg overflow-hidden p-0.5">
                   <motion.div
-                    className="h-full bg-white/90 rounded-lg relative overflow-hidden"
+                    className={`h-full bg-white/90 rounded-lg relative overflow-hidden ${contentLength === 0 && downloadProgress < 100 ? 'animate-pulse' : ''}`}
                     initial={{ width: 0 }}
-                    animate={{ width: `${downloadProgress}%` }}
+                    animate={{ width: contentLength === 0 && downloadProgress < 100 ? '35%' : `${downloadProgress}%` }}
                     transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
                   >
                     <span className="absolute inset-0 progress-shimmer" />

@@ -1264,6 +1264,10 @@ html.halloween-theme .liquid-glass-checkbox-checked {
 }
 
 /* MemorySlider temático de Halloween */
+html.halloween-theme .download-mini-progress {
+  background: linear-gradient(90deg, #ea580c, #ff7700);
+}
+
 html.halloween-theme .memory-slider-active {
   background: linear-gradient(90deg, #ea580c, #ff7700) !important;
   box-shadow: 0 0 14px rgba(255, 119, 0, 0.5) !important;

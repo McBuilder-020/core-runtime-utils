@@ -1,0 +1,76 @@
+/* Navidad conserva la paleta del launcher; solo añade adornos y acentos estacionales. */
+html.christmas-theme .liquid-glass-switch input:checked + .liquid-glass-switch-slider,
+html.christmas-theme .liquid-glass-checkbox-checked,
+html.christmas-theme .memory-slider-button {
+  background: linear-gradient(135deg, #2563a8, #398ed0) !important;
+  border-color: #a5dbfa !important;
+  box-shadow: 0 0 12px #398ed033 !important;
+}
+
+html.christmas-theme .memory-slider-active,
+html.christmas-theme .download-mini-progress {
+  background: linear-gradient(90deg, #347fc0, #a5dcff) !important;
+}
+
+html.christmas-theme .memory-slider-handle {
+  border-color: #a5dcff !important;
+  box-shadow: 0 0 10px #a5dcff44 !important;
+}
+
+html.christmas-theme .loader { color: #a5dcff !important; }
+html.christmas-theme ::selection { background: #285f96; color: white; }
+html.christmas-theme ::-webkit-scrollbar-thumb { background: #496f94; }
+
+.christmas-atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  overflow: hidden;
+}
+.christmas-panel-lights { display: none; }
+html.christmas-theme .christmas-panel-lights {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.christmas-corner {
+  position: absolute;
+  width: clamp(80px, 9vw, 120px);
+  height: clamp(80px, 9vw, 120px);
+}
+.christmas-corner-top-left { top: 0; left: 0; }
+.christmas-corner-top-right { top: 0; right: 0; transform: scaleX(-1); }
+.christmas-corner-bottom-left { bottom: 0; left: 0; transform: scaleY(-1); }
+.christmas-corner-bottom-right { bottom: 0; right: 0; transform: scale(-1); }
+.christmas-bulb {
+  animation: christmas-glow 3s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+.christmas-bulb-0 { fill: #e95768; color: #e95768; }
+.christmas-bulb-1 { fill: #6cda94; color: #6cda94; }
+.christmas-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  background: #eaf6ff;
+  opacity: .45;
+  animation: christmas-snow linear infinite;
+}
+@keyframes christmas-snow {
+  from { transform: translate3d(0, -12px, 0); }
+  to { transform: translate3d(35px, 103vh, 0); }
+}
+@keyframes christmas-glow {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+html.low-effects .christmas-bulb { animation: none; filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snowflake { display: none; }
+  .christmas-bulb { animation: none; }
+}

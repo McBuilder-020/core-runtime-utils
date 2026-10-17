@@ -85,7 +85,7 @@ fn random_pipe_name() -> String {
 /// los dos fue lo que rompió el rebrand anterior: `locate` devolvía None → el
 /// anti-cheat nunca arrancaba → el launcher caía al fallback de hornear los mods
 /// PLANOS en `resources/` del loader jar (inseguro y de 414 MB).
-fn locate_bigotes_binary(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
+pub(crate) fn locate_bigotes_binary(resource_dir: Option<&PathBuf>) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("ETH_BIGOTES_PATH").or_else(|_| std::env::var("ETH_GUARDIAN_PATH")) {
         let pb = PathBuf::from(p);
         if pb.is_file() {

@@ -1,3 +1,4 @@
+import ChristmasLights from './components/ChristmasLights';
 import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -47,6 +48,9 @@ import { useDiscordRPC } from "./hooks/useDiscordRPC";
 import { useHalloween } from "./utils/halloween";
 import HalloweenAtmosphere from "./components/HalloweenAtmosphere";
 import { CobwebSvg } from "./components/HalloweenIcons";
+import { useChristmas } from "./utils/christmas";
+import ChristmasAtmosphere from "./components/ChristmasAtmosphere";
+import "./christmas.css";
 import packageJson from "../package.json";
 
 type InstanceCard = {
@@ -66,6 +70,7 @@ type InstanceCard = {
     enabledResourcePacks?: string[] | null;
     blockSingleplayer?: boolean;
     disableModsSingleplayer?: boolean;
+    captureMetadataEnabled?: boolean;
 };
 
 type DeviceBegin = { user_code: string; verification_uri: string; message: string; interval_secs: number; device_code: string };
@@ -98,7 +103,8 @@ const mapInstance = (inst: any): InstanceCard => {
         memoryAllocation: inst.memoryAllocation || inst.memory_allocation || null,
         enabledResourcePacks: inst.enabledResourcePacks || inst.enabled_resource_packs || (inst.enabledResourcePacks || null),
         blockSingleplayer: !!(inst.blockSingleplayer ?? inst.block_singleplayer),
-        disableModsSingleplayer: !!(inst.disableModsSingleplayer ?? inst.disable_mods_singleplayer)
+        disableModsSingleplayer: !!(inst.disableModsSingleplayer ?? inst.disable_mods_singleplayer),
+        captureMetadataEnabled: inst.captureMetadataEnabled ?? inst.capture_metadata_enabled ?? true
     };
 };
 
@@ -124,6 +130,7 @@ function App() {
     const { instances: combinedInstances, loadInstances: loadCombinedInstances } = useCombinedInstances();
     const discordRPC = useDiscordRPC();
     const { isHalloween } = useHalloween();
+    const { isChristmas } = useChristmas();
     const [instances, setInstances] = useState<InstanceCard[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterMode, setFilterMode] = useState<'all' | 'whitelisted' | 'not-whitelisted'>('all');
@@ -768,6 +775,22 @@ function App() {
 
     // Función para manejar el play desde InstanceView
     const handlePlayInstance = async (instance: InstanceCard) => {
+        let aborted = false;
+        let unlisten: (() => void) | undefined;
+        let launchAnim: number | undefined;
+        const stopLaunchAnim = () => {
+            if (launchAnim !== undefined) {
+                window.clearInterval(launchAnim);
+                launchAnim = undefined;
+            }
+        };
+        const onAbort = () => {
+            aborted = true;
+            stopLaunchAnim();
+            unlisten?.();
+            unlisten = undefined;
+        };
+        window.addEventListener('launch-aborted', onAbort);
         try {
             setDownloadingInstanceData(instance);
             setShowDownloadModal(true);
@@ -792,29 +815,27 @@ function App() {
             //   100    launch_instance retorna OK (Minecraft confirmado vivo)
             // (Declarado afuera del try interno para que el catch pueda llamar stopLaunchAnim.)
             let lastUiPct = 0;
-            let launchAnim: number | undefined;
             const bumpTo = (target: number) => {
+                if (aborted) return;
                 if (target > lastUiPct) {
                     lastUiPct = target;
                     setDownloadProgress(target);
                 }
             };
             const startLaunchAnimation = () => {
-                if (launchAnim) return;
+                if (aborted || launchAnim) return;
                 // Sube 1% cada ~500ms hasta 97. Estimación realista del arranque JVM
                 // (asset loading, mixin transform, mod init, world create...). Si Minecraft
                 // arranca antes, el cleanup del invoke salta a 100% directo.
                 launchAnim = window.setInterval(() => {
+                    if (aborted) { stopLaunchAnim(); return; }
                     if (lastUiPct < 97) bumpTo(lastUiPct + 1);
                     else { window.clearInterval(launchAnim!); launchAnim = undefined; }
                 }, 500);
             };
-            const stopLaunchAnim = () => {
-                if (launchAnim) { window.clearInterval(launchAnim); launchAnim = undefined; }
-            };
-
             try {
-                const unlisten = await listen<unknown>('download-progress', (event) => {
+                unlisten = await listen<unknown>('download-progress', (event) => {
+                    if (aborted) return;
                     const p: any = event.payload;
                     if (p && typeof p === 'object') {
                         // Struct con percent real de descarga (0-100) → UI 5-65
@@ -848,6 +869,7 @@ function App() {
                     }
                 });
 
+                if (aborted) return;
                 const launchResult = await invoke('launch_instance', {
                     instanceId: instance.id,
                     version: instance.version,
@@ -856,8 +878,10 @@ function App() {
                 });
 
                 // Dejar de escuchar una vez que termina el lanzamiento
-                unlisten();
+                unlisten?.();
+                unlisten = undefined;
                 stopLaunchAnim();
+                if (aborted) return;
 
                 console.log('✅ [Installation] Resultado del lanzamiento:', launchResult);
 
@@ -914,6 +938,7 @@ function App() {
                     throw new Error('El lanzamiento no retornó información válida del proceso');
                 }
             } catch (launchError: any) {
+                if (aborted) return;
                 console.error('Error en el lanzamiento:', launchError);
                 stopLaunchAnim();
                 setDownloadProgress(0);
@@ -929,6 +954,7 @@ function App() {
                 }, 3000);
             }
         } catch (error: any) {
+            if (aborted) return;
             // Si llegamos aquí es por un error antes del setup del launch — la
             // animación de launch ni siquiera empezó, así que no hay cleanup.
             console.error('Error general en handlePlayInstance:', error);
@@ -942,6 +968,10 @@ function App() {
                 setDownloadStatus('downloading');
                 setDownloadMessage('');
             }, 3000);
+        } finally {
+            stopLaunchAnim();
+            unlisten?.();
+            window.removeEventListener('launch-aborted', onAbort);
         }
     };
 
@@ -962,7 +992,7 @@ function App() {
                 Se apaga sola en `html.low-effects` (compositing por CPU). */}
             <div className="app-ambient" aria-hidden="true" />
             {isHalloween && <HalloweenAtmosphere />}
-
+            {isChristmas && <ChristmasAtmosphere />}
             {/* Vista de instancia seleccionada */}
             <AnimatePresence>
                 {selectedInstance && user && (
@@ -995,7 +1025,8 @@ function App() {
                                         ...inst,
                                         memoryAllocation: updatedInstance.memoryAllocation,
                                         blockSingleplayer: updatedInstance.blockSingleplayer,
-                                        disableModsSingleplayer: updatedInstance.disableModsSingleplayer
+                                        disableModsSingleplayer: updatedInstance.disableModsSingleplayer,
+                                        captureMetadataEnabled: updatedInstance.captureMetadataEnabled
                                     }
                                     : inst
                             ));
@@ -1454,6 +1485,7 @@ function App() {
                                 key="instances-list"
                                 className="flex-1 flex flex-col h-full rounded-lg shadow-2xl relative overflow-hidden bg-white/[0.045] backdrop-blur-[18px]"
                             >
+                                <ChristmasLights />
                                 {isHalloween && (
                                     <>
                                         {/* Telarañas blancas nítidas en las 4 esquinas del panel de instancias */}
@@ -1739,6 +1771,10 @@ function App() {
                 onClose={() => {
                     setShowDownloadModal(false);
                     setDownloadingInstanceData(null);
+                    setDownloadProgress(0);
+                    setDownloadStatus('downloading');
+                    setDownloadMessage('');
+                    setCanCloseDownloadModal(false);
                 }}
                 canClose={canCloseDownloadModal || downloadStatus === 'error'}
                 imageUrl={downloadingInstanceData?.imageUrl}

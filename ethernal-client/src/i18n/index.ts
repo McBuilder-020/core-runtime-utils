@@ -343,6 +343,11 @@ export interface Translations {
     memorySaved: string;
     memorySavedLocal: string;
     singleplayer: string;
+    instanceControls: string;
+    instanceControlsSaved: string;
+    instanceControlsSaveError: string;
+    captureMetadataEnabled: string;
+    captureMetadataEnabledDesc: string;
     blockSingleplayer: string;
     blockSingleplayerDesc: string;
     disableModsSingleplayer: string;
@@ -579,6 +584,14 @@ export interface Translations {
     themeOled: string;
     closeLauncherOnLaunch: string;
     closeLauncherOnLaunchDescription: string;
+    captureMetadata: string;
+    captureMetadataDescription: string;
+    captureMetadataScope: string;
+    captureDirectories: string;
+    captureVideoReady: string;
+    captureVideoMissing: string;
+    captureChecking: string;
+    captureDetectedDirectories: string;
     enableDevTools: string;
     enableDevToolsDescription: string;
     logout: string;
@@ -1212,6 +1225,11 @@ export const translations: Record<Language, Translations> = {
       memorySaved: 'Memory configuration saved',
       memorySavedLocal: 'Memory configuration saved locally',
       singleplayer: 'Singleplayer',
+      instanceControls: 'Instance controls',
+      instanceControlsSaved: 'Instance controls saved',
+      instanceControlsSaveError: 'Could not save the instance controls:',
+      captureMetadataEnabled: 'Add metadata to external captures',
+      captureMetadataEnabledDesc: 'For this instance, tag local images and videos with the active session player. Applies to all players within a few seconds, including running games. Nothing is uploaded. F2 remains controlled by Ethernal Watermark.',
       blockSingleplayer: 'Block singleplayer',
       blockSingleplayerDesc: 'Players cannot open or create local worlds in this instance.',
       disableModsSingleplayer: 'Turn off mods in singleplayer',
@@ -1428,6 +1446,14 @@ export const translations: Record<Language, Translations> = {
       themeOled: 'OLED',
       closeLauncherOnLaunch: 'Close Launcher on Launch',
       closeLauncherOnLaunchDescription: 'Automatically close the launcher when Minecraft starts',
+      captureMetadata: 'External capture metadata',
+      captureMetadataDescription: 'Metadata is enabled by default. The administrator can disable it per instance, next to the singleplayer controls. These local options configure capture folders. No images or videos are uploaded or kept in a separate library.',
+      captureMetadataScope: 'PNG/JPEG and finalized MP4/MOV/MKV/WebM in detected folders while Minecraft is running. Includes unrelated captures saved there; the contents are not verified. F2 is handled by Ethernal Watermark. Clipboard-only captures, direct Gyazo uploads and fragmented/live video containers are excluded. Folder changes apply on the next game launch. Disabling metadata for an instance does not remove existing tags.',
+      captureDirectories: 'Additional capture folders (absolute paths, one per line; includes up to 3 subfolder levels)',
+      captureVideoReady: 'The Bigotes native writer is built into the launcher. No additional downloads are required.',
+      captureVideoMissing: 'This build does not include Bigotes native video metadata support. PNG/JPEG remain available.',
+      captureChecking: 'Checking capture folders and native video support…',
+      captureDetectedDirectories: 'Detected capture folders',
       enableDevTools: 'Enable Developer Tools',
       enableDevToolsDescription: 'Enable F12 to open developer tools (Admin only)',
       assignedMemory: 'Assigned Memory',
@@ -1631,7 +1657,7 @@ export const translations: Record<Language, Translations> = {
       size: 'Size',
       releaseNotes: 'Release Notes',
       progress: 'Progress',
-      restarting: 'The launcher will restart automatically after the download completes',
+      restarting: 'The launcher will restart automatically once the update is installed',
       error: 'Error',
       success: 'Update Successful',
       retry: 'Retry',
@@ -2091,6 +2117,11 @@ export const translations: Record<Language, Translations> = {
       memorySaved: 'Configuración de memoria guardada',
       memorySavedLocal: 'Configuración de memoria guardada localmente',
       singleplayer: 'Un jugador',
+      instanceControls: 'Controles de la instancia',
+      instanceControlsSaved: 'Controles de la instancia guardados',
+      instanceControlsSaveError: 'No se pudieron guardar los controles de la instancia:',
+      captureMetadataEnabled: 'Agregar metadatos a capturas externas',
+      captureMetadataEnabledDesc: 'Para esta instancia, identificar imágenes y videos locales con el jugador de la sesión. Se aplica a todos los jugadores en unos segundos, incluso con el juego abierto. No se suben archivos. F2 sigue a cargo de Ethernal Watermark.',
       blockSingleplayer: 'Bloquear un jugador',
       blockSingleplayerDesc: 'Los jugadores no pueden abrir ni crear mundos locales en esta instancia.',
       disableModsSingleplayer: 'Apagar los mods en un jugador',
@@ -2307,6 +2338,14 @@ export const translations: Record<Language, Translations> = {
       themeOled: 'OLED',
       closeLauncherOnLaunch: 'Cerrar Launcher al Lanzar',
       closeLauncherOnLaunchDescription: 'Cerrar automáticamente el launcher cuando se inicie Minecraft',
+      captureMetadata: 'Metadatos de capturas externas',
+      captureMetadataDescription: 'Los metadatos están activados por defecto. El administrador puede desactivarlos por instancia, junto a los controles de un jugador. Estas opciones locales configuran las carpetas. No se suben imágenes ni videos ni se guardan en una biblioteca adicional.',
+      captureMetadataScope: 'PNG/JPEG y MP4/MOV/MKV/WebM finalizados en las carpetas detectadas mientras Minecraft está abierto. Incluye capturas ajenas al juego guardadas allí; no se verifica el contenido. F2 lo maneja Ethernal Watermark. No cubre el portapapeles, subidas directas de Gyazo ni contenedores de video fragmentados/en vivo. Las carpetas se aplican al próximo inicio del juego. Desactivar metadatos para una instancia no elimina las etiquetas anteriores.',
+      captureDirectories: 'Carpetas adicionales (rutas absolutas, una por línea; incluye hasta 3 niveles de subcarpetas)',
+      captureVideoReady: 'El editor nativo de Bigotes está integrado en el launcher. No requiere descargas adicionales.',
+      captureVideoMissing: 'Esta compilación no incluye el soporte nativo de metadatos de video de Bigotes. PNG/JPEG siguen disponibles.',
+      captureChecking: 'Comprobando carpetas de capturas y soporte nativo de video…',
+      captureDetectedDirectories: 'Carpetas de capturas detectadas',
       enableDevTools: 'Habilitar Herramientas de Desarrollo',
       enableDevToolsDescription: 'Habilitar herramientas adicionales para depurar el launcher.',
       assignedMemory: 'Memoria asignada',
@@ -2510,7 +2549,7 @@ export const translations: Record<Language, Translations> = {
       size: 'Tamaño',
       releaseNotes: 'Notas de Lanzamiento',
       progress: 'Progreso',
-      restarting: 'El launcher se reiniciará automáticamente después de completar la descarga',
+      restarting: 'El launcher se reiniciará automáticamente cuando termine de instalarse la actualización',
       error: 'Error',
       success: 'Actualización Exitosa',
       retry: 'Reintentar',

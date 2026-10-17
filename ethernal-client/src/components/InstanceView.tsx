@@ -1,3 +1,4 @@
+import ChristmasLights from './ChristmasLights';
 import { motion, AnimatePresence } from 'framer-motion';
 import { isLowEffects } from '../utils/renderProfile';
 import { useSkinHead } from '../utils/skinHead';
@@ -52,6 +53,7 @@ interface InstanceViewProps {
     enabledResourcePacks?: string[] | null;
     blockSingleplayer?: boolean;
     disableModsSingleplayer?: boolean;
+    captureMetadataEnabled?: boolean;
   };
   allInstances?: Array<{
     id: string;
@@ -226,6 +228,7 @@ export default function InstanceView({
   // Switches de un jugador (los aplica Bigotes dentro del juego). Solo los ve y edita quien puede editar la instancia.
   const [blockSp, setBlockSp] = useState<boolean>(!!instance.blockSingleplayer);
   const [modsOffSp, setModsOffSp] = useState<boolean>(!!instance.disableModsSingleplayer);
+  const [captureMetadataEnabled, setCaptureMetadataEnabled] = useState(instance.captureMetadataEnabled ?? true);
   const [savingSp, setSavingSp] = useState<boolean>(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadedModFiles, setUploadedModFiles] = useState<File[]>([]);
@@ -727,11 +730,13 @@ export default function InstanceView({
 
   // Guarda uno o los dos switches de un jugador en el API. El launcher los baja al juego en vivo (cada pocos
   // segundos) y Bigotes los aplica sin reiniciar Minecraft. Si falla se deshace el cambio visual.
-  const saveSingleplayerPolicy = async (patch: { blockSingleplayer?: boolean; disableModsSingleplayer?: boolean }) => {
+  const saveSingleplayerPolicy = async (patch: { blockSingleplayer?: boolean; disableModsSingleplayer?: boolean; captureMetadataEnabled?: boolean }) => {
     const prevBlock = blockSp;
     const prevMods = modsOffSp;
+    const prevCapture = captureMetadataEnabled;
     if (patch.blockSingleplayer !== undefined) setBlockSp(patch.blockSingleplayer);
     if (patch.disableModsSingleplayer !== undefined) setModsOffSp(patch.disableModsSingleplayer);
+    if (patch.captureMetadataEnabled !== undefined) setCaptureMetadataEnabled(patch.captureMetadataEnabled);
     setSavingSp(true);
     try {
       const response = await fetch(`${server}/api/instances/${encodeURIComponent(instance.id)}`, {
@@ -744,14 +749,16 @@ export default function InstanceView({
         onInstanceChange({
           ...instance,
           blockSingleplayer: patch.blockSingleplayer ?? prevBlock,
-          disableModsSingleplayer: patch.disableModsSingleplayer ?? prevMods
+          disableModsSingleplayer: patch.disableModsSingleplayer ?? prevMods,
+          captureMetadataEnabled: patch.captureMetadataEnabled ?? prevCapture
         });
       }
-      addNotification({ title: t('instancePage.singleplayerSaved'), type: 'success' });
+      addNotification({ title: t('instancePage.instanceControlsSaved'), type: 'success' });
     } catch (err) {
       setBlockSp(prevBlock);
       setModsOffSp(prevMods);
-      addNotification({ title: `${t('instancePage.singleplayerSaveError')} ${err}`, type: 'error' });
+      setCaptureMetadataEnabled(prevCapture);
+      addNotification({ title: `${t('instancePage.instanceControlsSaveError')} ${err}`, type: 'error' });
     } finally {
       setSavingSp(false);
     }
@@ -761,7 +768,8 @@ export default function InstanceView({
   useEffect(() => {
     setBlockSp(!!instance.blockSingleplayer);
     setModsOffSp(!!instance.disableModsSingleplayer);
-  }, [instance.id, instance.blockSingleplayer, instance.disableModsSingleplayer]);
+    setCaptureMetadataEnabled(instance.captureMetadataEnabled ?? true);
+  }, [instance.id, instance.blockSingleplayer, instance.disableModsSingleplayer, instance.captureMetadataEnabled]);
 
   useEffect(() => {
     if (selectedSection === 'settings' && instance.fabric) {
@@ -1805,8 +1813,13 @@ export default function InstanceView({
 
   const downloadModsAndPlay = async () => {
     let aborted = false;
+    let unlisten: (() => void) | undefined;
     const onAbort = () => {
       aborted = true;
+      unlisten?.();
+      unlisten = undefined;
+      setDownloadingInstance(null);
+      setLaunchingInstance(null);
     };
     window.addEventListener('launch-aborted', onAbort);
 
@@ -1861,6 +1874,7 @@ export default function InstanceView({
           onShowDownloadModal(true, 75, 'downloading', isFirstTime ? t('instanceList.serverProblems') : t('instanceList.serverProblems'), inst.id);
         }
       } catch (serverError) {
+        if (aborted) return;
         onShowDownloadModal(true, 75, 'downloading', isFirstTime ? t('instanceList.serverUnavailable') : t('instanceList.serverUnavailable'), inst.id);
       }
 
@@ -1874,11 +1888,10 @@ export default function InstanceView({
       // Lanzar la instancia
       onShowDownloadModal(true, 90, 'downloading', isFirstTime ? t('instanceList.startingMinecraft') : t('instanceList.launchingMinecraft'), inst.id);
 
-      let unlisten: (() => void) | undefined;
-
       try {
         // Escuchar eventos de progreso de descarga detallados
         unlisten = await listen<unknown>('download-progress', (event) => {
+          if (aborted) return;
           const payload: any = event.payload;
           // Struct de progreso (el emit_progress del backend). Solo el del Bigotes mueve la barra aquí: la primera descarga del
           // bundle de mods (~540 MB) llega en este tramo final, que arranca en 90, así que ocupa del 90 al 99.
@@ -1910,6 +1923,7 @@ export default function InstanceView({
           useFabric: inst.fabric,
           memoryMB: inst.memoryAllocation ? parseInt(inst.memoryAllocation) || 4096 : 4096
         });
+        if (aborted) return;
         // Verificar que el lanzamiento fue exitoso
         if (launchResult && typeof launchResult === 'string' && launchResult.includes('launched:')) {
           try {
@@ -1974,6 +1988,7 @@ export default function InstanceView({
       }
 
     } catch (e: any) {
+      if (aborted) return;
       console.error('Error lanzando instancia:', e);
       const isAbort = e.toString().toLowerCase().includes('abortado');
       onShowDownloadModal(true, 0, 'error', isAbort ? 'Lanzamiento cancelado' : `Error: ${e.toString()}`, instance.id);
@@ -1985,11 +2000,6 @@ export default function InstanceView({
       }, isAbort ? 1000 : 3000);
     } finally {
       window.removeEventListener('launch-aborted', onAbort);
-      if (aborted) {
-        setDownloadingInstance(null);
-        setLaunchingInstance(null);
-        onShowDownloadModal(false, 0, 'completed', '');
-      }
     }
   };
 
@@ -3202,6 +3212,7 @@ export default function InstanceView({
               {/* Fade overlay for depth and contrast */}
               <div className="absolute inset-0 bg-gradient-to-t from-[#121317]/95 via-[#121317]/40 to-transparent z-10" />
 
+              <ChristmasLights corners={['top-left', 'top-right']} />
               {isHalloween && (
                 <>
                   <div className="absolute top-0 left-0 w-28 h-28 pointer-events-none text-white/80 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] z-20">
@@ -3429,7 +3440,7 @@ export default function InstanceView({
                     <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center text-white">
                       <Gamepad2 className="w-4 h-4" />
                     </div>
-                    <h3 className="text-sm font-semibold text-white">{t('instancePage.singleplayer')}</h3>
+                    <h3 className="text-sm font-semibold text-white">{t('instancePage.instanceControls')}</h3>
                   </div>
                   {!spVersionSupported && (
                     <span className="text-[11px] text-[#bd9a55] leading-snug">{t('instancePage.singleplayerUnsupported')}</span>
@@ -3463,6 +3474,18 @@ export default function InstanceView({
                         disabled={savingSp || !spVersionSupported}
                         onChange={(e) => saveSingleplayerPolicy({ disableModsSingleplayer: e.target.checked })}
                       />
+                      <span className="liquid-glass-switch-slider"></span>
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-white/10 pt-3">
+                    <div className="pr-4">
+                      <p id="instance-capture-metadata-label" className="text-sm font-normal text-white">{t('instancePage.captureMetadataEnabled')}</p>
+                      <p id="instance-capture-metadata-description" className="text-[11px] text-white/50 mt-0.5 leading-snug">{t('instancePage.captureMetadataEnabledDesc')}</p>
+                    </div>
+                    <label className="liquid-glass-switch scale-90 flex-shrink-0">
+                      <input type="checkbox" checked={captureMetadataEnabled} disabled={savingSp}
+                        aria-labelledby="instance-capture-metadata-label" aria-describedby="instance-capture-metadata-description"
+                        onChange={e => saveSingleplayerPolicy({ captureMetadataEnabled: e.target.checked })} />
                       <span className="liquid-glass-switch-slider"></span>
                     </label>
                   </div>

@@ -29,6 +29,8 @@ pub struct AdvancedConfig {
     pub custom_game_args: bool,
     #[serde(default = "default_close_on_launch")]
     pub close_on_launch: bool,
+    #[serde(default)]
+    pub capture_directories: Vec<String>,
 }
 
 fn default_close_on_launch() -> bool { false }
@@ -177,6 +179,7 @@ impl Default for AdvancedConfig {
             custom_java_args: true,
             custom_game_args: false,
             close_on_launch: false,
+            capture_directories: Vec::new(),
         }
     }
 }

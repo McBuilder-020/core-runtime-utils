@@ -27,6 +27,9 @@ mod fabric_detector;
 mod graphics_state;
 // use fabric_detector::{ModAnalyzer, ModAnalysisResult}; // Comentado temporalmente hasta que se usen
 mod launch;
+mod capture_metadata;
+mod capture_sources;
+mod capture_video;
 mod assets;
 mod java_config;
 mod config;
@@ -1361,6 +1364,7 @@ struct InstanceDto {
     enabled_resource_packs: Option<Vec<String>>,
     block_singleplayer: bool,
     disable_mods_singleplayer: bool,
+    capture_metadata_enabled: bool,
 }
 
 
@@ -3044,6 +3048,7 @@ async fn get_instances(username: Option<String>, role: Option<String>) -> Result
             enabled_resource_packs: s.enabled_resource_packs.clone(),
             block_singleplayer: s.block_singleplayer,
             disable_mods_singleplayer: s.disable_mods_singleplayer,
+            capture_metadata_enabled: s.capture_metadata_enabled,
         }
     }).collect();
     
@@ -3098,7 +3103,11 @@ struct InstanceServer {
     block_singleplayer: bool,
     #[serde(default, rename = "disableModsSingleplayer")]
     disable_mods_singleplayer: bool,
+    #[serde(default = "default_capture_metadata_enabled", rename = "captureMetadataEnabled")]
+    capture_metadata_enabled: bool,
 }
+
+fn default_capture_metadata_enabled() -> bool { true }
 
 #[derive(Deserialize)]
 #[allow(non_snake_case, dead_code)]
@@ -4967,6 +4976,14 @@ async fn save_launcher_config(config: LauncherConfig) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn get_capture_metadata_status(directories: Vec<String>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || serde_json::json!({
+        "native_video_available": true,
+        "directories": capture_sources::discover(&directories),
+    })).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn detect_java_installations_command() -> Result<Vec<String>, String> {
     Ok(detect_java_installations())
 }
@@ -5536,6 +5553,10 @@ async fn launch_instance(
         }
     };
 
+    // Resetear antes del primer await: una cancelación durante el refresh
+    // debe conservarse cuando termine la preparación.
+    ABORT_FLAG.store(false, Ordering::SeqCst);
+
     // Auto-refresh del bearer MSA si está expirado o por expirar. El bearer
     // dura ~1h; antes solo se refrescaba al arrancar el launcher, lo que
     // causaba que después de tener la app abierta >1h las llamadas API
@@ -5547,8 +5568,6 @@ async fn launch_instance(
         // y podrá re-loguear. Mejor degradar que abortar completamente.
     }
 
-    // Resetear flag al inicio
-    ABORT_FLAG.store(false, Ordering::SeqCst);
     check_abort!();
 
     // El Java se elige más abajo, cuando ya se conoce la versión FINAL de
@@ -7787,6 +7806,7 @@ async fn launch_instance(
     // juego ya abierto y debe surtir efecto sin reiniciarlo.
     let sp_writer = std::sync::Arc::new(sp_policy::PolicyWriter::new(&state_dir, &instance_id));
     let sp_initial = sp_policy::initial(&instance_id, &username, &state_dir).await;
+    let capture_metadata_enabled = Arc::new(AtomicBool::new(sp_initial.capture_metadata));
     match sp_writer.write(sp_initial) {
         Ok(()) => {
             java_config_obj.jvm_args.push(format!("-Dethernal.sp.key={}", sp_writer.key_hex()));
@@ -8125,6 +8145,15 @@ async fn launch_instance(
         println!("[bigotes] ETH_PIPE={} seteado en el child de Java", g.pipe_name());
     }
 
+    // External captures only; F2 metadata belongs to the Ethernal Watermark mod.
+    let capture_watcher = capture_metadata::Watcher::prepare(
+        &config.advanced,
+        instance_path.join("screenshots"),
+        &username,
+        &uuid,
+        &instance_id,
+        capture_metadata_enabled.clone(),
+    );
     let mut child = cmd.spawn().map_err(|e| {
         let error_msg = format!("Error lanzando Java: {}", e);
         println!("{}", error_msg);
@@ -8175,6 +8204,7 @@ async fn launch_instance(
     }
     
     // Mantener la política de singleplayer al día mientras corra el juego.
+    capture_watcher.start(sp_stop.clone());
     tauri::async_runtime::spawn(sp_policy::sync_loop(
         sp_writer.clone(),
         instance_id.clone(),
@@ -8182,6 +8212,7 @@ async fn launch_instance(
         state_dir.clone(),
         sp_initial,
         sp_stop.clone(),
+        capture_metadata_enabled,
     ));
 
     log_launch!(&instance_id, " Instancia lanzada exitosamente: {}", process_info);
@@ -9868,6 +9899,7 @@ pub fn run() {
             force_download_assets,
             check_instance_first_time,
             get_launcher_config,
+            get_capture_metadata_status,
             save_launcher_config,
             detect_java_installations_command,
             preview_java_for_version,

@@ -108,3 +108,6 @@ ethernal-cape-agent/build/
 ethernal-cape-agent/.gradle/
 ethernal-client/src-tauri/resources/capes/*.jar
 .test-build
+
+# Salida de compilacion del IDE (Eclipse/VS Code Java); el build real es ethernal-cape-agent/build/
+ethernal-cape-agent/bin/

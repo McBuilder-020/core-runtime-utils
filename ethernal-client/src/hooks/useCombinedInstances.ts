@@ -16,6 +16,7 @@ interface NormalInstance {
   enabledResourcePacks?: string[] | null;
   blockSingleplayer?: boolean;
   disableModsSingleplayer?: boolean;
+  captureMetadataEnabled?: boolean;
 }
 
 type CombinedInstance = NormalInstance;
@@ -50,7 +51,8 @@ export function useCombinedInstances() {
           memoryAllocation: inst.memoryAllocation || inst.memory_allocation || null,
           enabledResourcePacks: inst.enabled_resource_packs || inst.enabledResourcePacks || [],
           blockSingleplayer: !!(inst.blockSingleplayer ?? inst.block_singleplayer),
-          disableModsSingleplayer: !!(inst.disableModsSingleplayer ?? inst.disable_mods_singleplayer)
+          disableModsSingleplayer: !!(inst.disableModsSingleplayer ?? inst.disable_mods_singleplayer),
+          captureMetadataEnabled: inst.captureMetadataEnabled ?? inst.capture_metadata_enabled ?? true
         };
       });
 

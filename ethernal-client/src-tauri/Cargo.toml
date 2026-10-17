@@ -1,6 +1,6 @@
 [package]
 name = "ethernal-client"
-version = "0.10.14"
+version = "0.10.15"
 description = "Cliente oficial para entrar a los eventos de ethernal studio en minecraft"
 authors = ["Victor Serrano(LaterVICTOR)", "Thiago Solo(shimonsolo)", "Victor Cisneros(Tcborder)"]
 edition = "2021"
@@ -17,6 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 dotenvy = "0.15"
+cc = "1.2"
 
 [dependencies]
 tauri = { version = "2", features = [] }  # SIN el feature `devtools`: con él, el atajo nativo F12 / clic derecho→Inspeccionar
@@ -43,6 +44,7 @@ oauth2 = { version = "4", features = ["reqwest", "rustls-tls"] }
 urlencoding = "2.1"
 sha1 = "0.10"
 sha2 = "0.10"
+crc32fast = "1"
 dirs = "5.0"
 discord-rich-presence = "0.2"
 zip = "0.6"
