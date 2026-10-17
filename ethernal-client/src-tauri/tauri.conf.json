@@ -76,6 +76,9 @@
     "homepage": "https://ethernalstudios.com",
     "licenseFile": "LICENSE",
     "license": "MIT",
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
     "windows": {
       "nsis": {
         "languages": [
