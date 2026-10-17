@@ -1687,6 +1687,7 @@ function App() {
                         {currentPage === 'settings' && (
                             <Settings
                                 onLogout={onLogout}
+                                isAdmin={user?.role === 'admin'}
                             />
                         )}
                         {skinsEverVisited && user && (

@@ -596,16 +596,19 @@ jobs:
           #    /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess"
           # → launcher en pantalla negra + SIGTRAP.
           #
-          # Fix: copiar la carpeta completa al AppDir y setear WEBKIT_EXEC_PATH en
-          # el AppRun (paso 3 abajo) para que webkit use los helpers bundleados en
-          # vez del path hardcoded.
+          # Fix: copiar la carpeta completa a la MISMA ruta dentro del AppDir
+          # (usr/lib/x86_64-linux-gnu/webkit2gtk-4.1, donde Tauri ya deja una copia
+          # parcial) y parchear la libwebkit para que la busque en relativo.
+          # WEBKIT_EXEC_PATH NO sirve: solo lo leen las builds de desarrollo de WebKit
+          # (en 0.10.15 seguía fallando en Arch con esa variable puesta). Detalle en
+          # ethernal-client/scripts/patch-appimage-webkit.py.
           WEBKIT_HELPERS_SRC=/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
-          WEBKIT_HELPERS_DEST=squashfs-root/usr/lib/webkit2gtk-4.1
+          WEBKIT_HELPERS_DEST=squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1
           if [ -d "$WEBKIT_HELPERS_SRC" ]; then
             mkdir -p "$WEBKIT_HELPERS_DEST"
             # Copia recursiva — incluye WebKitNetworkProcess, WebKitWebProcess,
-            # injected-bundle/libwebkit2gtkinjectedbundle.so, y todo lo demás
-            # que webkit pueda necesitar al runtime.
+            # WebKitGPUProcess, injected-bundle/libwebkit2gtkinjectedbundle.so, y
+            # todo lo demás que webkit pueda necesitar al runtime.
             cp -rv "$WEBKIT_HELPERS_SRC"/* "$WEBKIT_HELPERS_DEST"/ 2>&1 | tail -20
             chmod +x "$WEBKIT_HELPERS_DEST"/WebKit* 2>/dev/null || true
             echo "=== bundled WebKit helpers ==="
@@ -614,6 +617,10 @@ jobs:
             echo "ERROR CRÍTICO: $WEBKIT_HELPERS_SRC no existe en runner"
             exit 1
           fi
+          # "/usr" -> "././" en la ruta compilada de la libwebkit (misma longitud). El
+          # AppRun de AppImageKit hace chdir a $APPDIR/usr, así que la ruta resuelve a
+          # los auxiliares de arriba en cualquier distro. Falla el build si no cuadra.
+          python3 "$GITHUB_WORKSPACE/ethernal-client/scripts/patch-appimage-webkit.py" squashfs-root
 
           # 2.6) Bundlear gvfs libs (libgvfscommon.so) que libgvfsdbus.so necesita
           # como dep. Sin esto el log muestra "libgvfscommon.so: no se puede abrir"
@@ -634,22 +641,13 @@ jobs:
           if [ -f "$HOOK" ]; then
             printf '\n# Ethernal fix: GIO_MODULE_DIR para libsoup/WebKit TLS plugins.\n' >> "$HOOK"
             printf 'export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"\n' >> "$HOOK"
-            printf '\n# Ethernal perf + black screen fix: webkit2gtk DMABUF y GPU\n' >> "$HOOK"
-            printf '# compositing fallan en muchas combos hardware/driver (NVIDIA,\n' >> "$HOOK"
-            printf '# Intel/Mesa kernel viejo, X11-on-Wayland, VMs/containers).\n' >> "$HOOK"
-            printf '# Fallback a CPU compositing (cairo) garantiza arranque para 100%%\n' >> "$HOOK"
-            printf '# de users. Sandbox off porque solo cargamos contenido confiable.\n' >> "$HOOK"
+            printf '\n# Ethernal black screen fix: el renderer DMABUF de webkit2gtk (camino\n' >> "$HOOK"
+            printf '# EGL) falla en muchas combos hardware/driver. Sandbox off porque\n' >> "$HOOK"
+            printf '# solo cargamos contenido confiable.\n' >> "$HOOK"
+            printf '# NO se fuerza WEBKIT_DISABLE_COMPOSITING_MODE: lo decide el launcher\n' >> "$HOOK"
+            printf '# (container/VM -> CPU; si dos arranques no pintan, baja a CPU solo).\n' >> "$HOOK"
             printf 'export WEBKIT_DISABLE_DMABUF_RENDERER=1\n' >> "$HOOK"
             printf 'export WEBKIT_FORCE_SANDBOX=0\n' >> "$HOOK"
-            printf 'export WEBKIT_DISABLE_COMPOSITING_MODE=1\n' >> "$HOOK"
-            printf '\n# Ethernal fix CRITICO Arch/Fedora/openSUSE: webkit busca\n' >> "$HOOK"
-            printf '# WebKitNetworkProcess/WebKitWebProcess en path hardcoded\n' >> "$HOOK"
-            printf '# /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/ (Debian/Ubuntu only).\n' >> "$HOOK"
-            printf '# En Arch/Fedora/etc ese path no existe y el spawn falla con\n' >> "$HOOK"
-            printf '# "Unable to spawn a new child process". WEBKIT_EXEC_PATH apunta\n' >> "$HOOK"
-            printf '# webkit a los helpers bundleados en el AppImage, funcionando en\n' >> "$HOOK"
-            printf '# cualquier distro independiente del path system.\n' >> "$HOOK"
-            printf 'export WEBKIT_EXEC_PATH="$APPDIR/usr/lib/webkit2gtk-4.1"\n' >> "$HOOK"
             echo "=== AppRun hook actualizado ==="
             tail -15 "$HOOK"
           else

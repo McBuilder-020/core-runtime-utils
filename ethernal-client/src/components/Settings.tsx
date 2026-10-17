@@ -63,6 +63,8 @@ export const JavaIcon = ({ className }: { className?: string }) => (
 
 interface SettingsProps {
   onLogout: () => void;
+  /** Los metadatos de capturas externas solo se configuran y se ven como administrador. */
+  isAdmin?: boolean;
 }
 
 interface LauncherConfig {
@@ -87,7 +89,7 @@ interface LauncherConfig {
   };
 }
 
-const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
+const Settings: React.FC<SettingsProps> = ({ onLogout, isAdmin = false }) => {
   const { isHalloween } = useHalloween();
   const { t, language, changeLanguage, saveLanguage } = useLanguage();
   const { addNotification } = useNotificationContext();
@@ -113,7 +115,7 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
   const isSavedRef = useRef(false);
 
   useEffect(() => {
-    if (!config) return;
+    if (!config || !isAdmin) return;
     let active = true;
     setCaptureStatus(null);
     const timer = setTimeout(() => {
@@ -122,7 +124,7 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
       }).then(status => { if (active) setCaptureStatus(status); }).catch(() => { if (active) setCaptureStatus(null); });
     }, 500);
     return () => { active = false; clearTimeout(timer); };
-  }, [config?.advanced.capture_directories]);
+  }, [config?.advanced.capture_directories, isAdmin]);
 
   useEffect(() => {
     setInitialLanguage(language);
@@ -476,24 +478,26 @@ const Settings: React.FC<SettingsProps> = ({ onLogout }) => {
                       </div>
                     </div>
                   </section>
-                  <section className="space-y-1.5 relative z-10">
-                    <h3 className="text-[11px] font-semibold text-white/40 tracking-widest uppercase ml-2">{t('settings.captureMetadata')}</h3>
-                    <div className="bg-white/[0.05] rounded-lg p-4 shadow-sm space-y-4">
-                      <p className="text-xs text-white/70">{t('settings.captureMetadataDescription')}</p>
-                      <p className="text-xs text-white/50">{t('settings.captureMetadataScope')}</p>
-                      <label className="block text-xs text-white/70 space-y-2">
-                        <span>{t('settings.captureDirectories')}</span>
-                        <textarea rows={3} className="block w-full bg-black/20 rounded-md p-2 text-white" spellCheck={false}
-                          value={(config.advanced.capture_directories ?? []).join('\n')}
-                          onChange={e => updateAdvancedConfig({ capture_directories: e.target.value.split('\n') })} />
-                      </label>
-                      <p role="status" className="text-xs text-white/60">{t(captureStatus ? (captureStatus.native_video_available ? 'settings.captureVideoReady' : 'settings.captureVideoMissing') : 'settings.captureChecking')}</p>
-                      {captureStatus && <details className="text-xs text-white/50">
-                        <summary className="cursor-pointer">{t('settings.captureDetectedDirectories')}</summary>
-                        <ul className="mt-2 space-y-1 break-all">{captureStatus.directories.map(path => <li key={path}>{path}</li>)}</ul>
-                      </details>}
-                    </div>
-                  </section>
+                  {isAdmin && (
+                    <section className="space-y-1.5 relative z-10">
+                      <h3 className="text-[11px] font-semibold text-white/40 tracking-widest uppercase ml-2">{t('settings.captureMetadata')}</h3>
+                      <div className="bg-white/[0.05] rounded-lg p-4 shadow-sm space-y-4">
+                        <p className="text-xs text-white/70">{t('settings.captureMetadataDescription')}</p>
+                        <p className="text-xs text-white/50">{t('settings.captureMetadataScope')}</p>
+                        <label className="block text-xs text-white/70 space-y-2">
+                          <span>{t('settings.captureDirectories')}</span>
+                          <textarea rows={3} className="block w-full bg-black/20 rounded-md p-2 text-white" spellCheck={false}
+                            value={(config.advanced.capture_directories ?? []).join('\n')}
+                            onChange={e => updateAdvancedConfig({ capture_directories: e.target.value.split('\n') })} />
+                        </label>
+                        <p role="status" className="text-xs text-white/60">{t(captureStatus ? (captureStatus.native_video_available ? 'settings.captureVideoReady' : 'settings.captureVideoMissing') : 'settings.captureChecking')}</p>
+                        {captureStatus && <details className="text-xs text-white/50">
+                          <summary className="cursor-pointer">{t('settings.captureDetectedDirectories')}</summary>
+                          <ul className="mt-2 space-y-1 break-all">{captureStatus.directories.map(path => <li key={path}>{path}</li>)}</ul>
+                        </details>}
+                      </div>
+                    </section>
+                  )}
                 </motion.div>
               )}
 
