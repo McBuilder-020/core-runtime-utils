@@ -6218,12 +6218,12 @@ async fn launch_instance(
         println!("Versión de loader final a usar: {}", profile_loader_version_str);
         
         // Versiones del fork del loader `ethernal+local` que el cliente sabe
-        // servir (ver forks porteados: 0.16.14, 0.17.2, 0.18.4, 0.19.3). El
+        // servir (ver forks porteados: 0.16.14, 0.17.2, 0.18.4, 0.19.3, 0.19.5). El
         // whitelist ANTES solo tenía las dos viejas → cualquier loader nuevo
         // (0.18.4/0.19.3) se degradaba a 0.16.14, lo que corrompía el
         // fabric-profile.json (actualLoaderVersion/fabric-loader → 0.16.14) y el
         // cleanup de abajo intentaba BORRAR la carpeta del loader correcto.
-        const SUPPORTED_LOADERS: [&str; 4] = ["0.16.14", "0.17.2", "0.18.4", "0.19.3"];
+        const SUPPORTED_LOADERS: [&str; 5] = ["0.16.14", "0.17.2", "0.18.4", "0.19.3", "0.19.5"];
         let mut needs_fix = false;
         let version_to_use_str = if !SUPPORTED_LOADERS.contains(&profile_loader_version_str) {
             println!("Versión de loader no válida en perfil: {}, usando fallback...", profile_loader_version_str);
