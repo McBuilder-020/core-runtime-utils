@@ -108,19 +108,19 @@ jobs:
             jdk-os: windows
             jdk-arch: x64
             jdk-archive: zip
-          # Intel: cross-compilamos x86_64 en un runner macos-14 (arm64).
+          # Intel: cross-compilamos x86_64 en un runner macos-15 (arm64). (macos-14 se retiró el 2026-11-02)
           # Los runners macos-13 (Intel) son escasos y la build anterior se
-          # quedó "queued" indefinidamente; macos-14 hay de sobra y Rust
+          # quedó "queued" indefinidamente; macos-15 hay de sobra y Rust
           # cross-compila a x86_64-apple-darwin sin problema (el bundle JS es
           # arch-independiente y el bundler empaqueta el binario x86_64).
-          - platform: macos-14
+          - platform: macos-15
             target: x86_64-apple-darwin
             name: macOS (Intel)
             artifact-name: ethernal-client-macos-x86_64
             jdk-os: mac
             jdk-arch: x64
             jdk-archive: tar.gz
-          - platform: macos-14
+          - platform: macos-15
             target: aarch64-apple-darwin
             name: macOS (Apple Silicon)
             artifact-name: ethernal-client-macos-aarch64
@@ -445,7 +445,7 @@ jobs:
       # (licencias GPL+CE). El JDK 21 de arriba no se recorta (ya esta en
       # produccion). java -version solo corre donde el runner puede ejecutar el
       # binario: Windows x64, Linux x64 y macOS arm64 (el JDK x64 de macOS Intel
-      # no se ejecuta en el runner macos-14, que es arm64).
+      # no se ejecuta en el runner macos-15, que es arm64).
       - name: Descargar JDK 25 (${{ matrix.jdk-os }}/${{ matrix.jdk-arch }})
         shell: bash
         working-directory: ethernal-client/src-tauri
@@ -759,7 +759,7 @@ jobs:
       #     los binarios se bajan del Release, que no tiene carpetas por plataforma.
       # Renombrar no toca la firma: va sobre el contenido del fichero.
       - name: Nombrar el paquete del updater de macOS con su arquitectura
-        if: matrix.platform == 'macos-14'
+        if: matrix.platform == 'macos-15'
         working-directory: ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/macos
         run: |
           set -e
