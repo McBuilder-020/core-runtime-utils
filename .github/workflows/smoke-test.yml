@@ -1,0 +1,253 @@
+name: Pruebas de humo
+
+# Prueba los INSTALADORES PUBLICADOS en el Release (lo mismo que bajan los jugadores) en varios sistemas. No compila ni
+# publica nada: es independiente del workflow de releases. Corre solo al terminar un build y a mano para cualquier versión.
+#
+# Qué comprueba en cada sistema:
+#   - el launcher arranca y sigue vivo (y en Linux, que la interfaz PINTÓ: el frontend llama a ui_ready tras su primer
+#     fotograma y eso deja "pending_boot": false en ~/.local/share/ethernalclient/graphics.json)
+#   - Bigotes llega al API por HTTPS: con un token falso el servidor debe contestar 401 (red + certificados OK)
+#   - los dos Java empaquetados arrancan
+# Deja como artefacto una captura de la ventana y los logs. Sin GPU (los runners pintan por software): no detecta fallos
+# de drivers gráficos ni de antivirus de terceros.
+
+on:
+  workflow_run:
+    workflows: ["Build Multiplataforma"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión a probar (ej. 0.10.17). Vacío = la última publicada"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  API: https://api.ethernalstudios.com
+
+jobs:
+  version:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ github.event.inputs.version }}
+        run: |
+          V="${INPUT#v}"
+          [ -n "$V" ] || V=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName | sed 's/^v//')
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          echo "Se prueba la v$V"
+
+  linux:
+    needs: version
+    name: Linux (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Ubuntu 22.04, image: "ubuntu:22.04", family: debian }
+          - { name: Ubuntu 24.04, image: "ubuntu:24.04", family: debian }
+          - { name: Debian 12, image: "debian:12", family: debian }
+          - { name: Fedora, image: "fedora:latest", family: fedora }
+          - { name: Arch, image: "archlinux:latest", family: arch }
+          - { name: openSUSE Tumbleweed, image: "opensuse/tumbleweed:latest", family: suse }
+          - { name: Ubuntu 24.04 con 2 CPU y 4 GB, image: "ubuntu:24.04", family: debian, options: "--cpus 2 --memory 4g" }
+    container:
+      image: ${{ matrix.image }}
+      options: ${{ matrix.options || '--cpus 4' }}
+    steps:
+      - name: Dependencias de escritorio mínimas
+        shell: bash
+        run: |
+          set -e
+          case "${{ matrix.family }}" in
+            debian)
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri \
+                fonts-dejavu-core fontconfig file procps >/dev/null ;;
+            fedora)
+              dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
+                mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts fontconfig file procps-ng findutils >/dev/null ;;
+            arch)
+              pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb dbus imagemagick mesa ttf-dejavu \
+                fontconfig file procps-ng >/dev/null ;;
+            suse)
+              zypper -n -q install curl ca-certificates xorg-x11-server-Xvfb dbus-1 ImageMagick Mesa-dri Mesa-libGL1 \
+                Mesa-libEGL1 dejavu-fonts fontconfig file procps >/dev/null ;;
+          esac
+
+      - name: Bajar y extraer el AppImage
+        shell: bash
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          curl -fsSL -o app.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_amd64.AppImage"
+          chmod +x app.AppImage
+          # Sin FUSE dentro del contenedor: se extrae y se arranca su AppRun (hace el mismo chdir que el montaje).
+          ./app.AppImage --appimage-extract >/dev/null
+          echo "RES=$PWD/squashfs-root/usr/lib/Ethernal Client/resources" >> "$GITHUB_ENV"
+
+      - name: Bigotes llega al API (TLS)
+        shell: bash
+        run: |
+          out=$("$RES/bigotes/bigotes_anticheat" --handshake-test --api-base "$API" --mojang-bearer prueba-ci --instance-id smoke-test 2>&1 || true)
+          echo "$out" | tail -5
+          echo "$out" | grep -q "HTTP 401" || { echo "::error::Bigotes no llegó al API (esperaba 401)"; exit 1; }
+
+      - name: Java empaquetado
+        shell: bash
+        run: |
+          set -e
+          for j in "$RES"/java/*/; do "$j/bin/java" -version 2>&1 | head -1; done
+
+      - name: El launcher arranca y pinta
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
+          export DISPLAY=:99
+          sleep 2
+          (cd squashfs-root && exec dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          G="$HOME/.local/share/ethernalclient/graphics.json"
+          ok=no
+          for i in $(seq 1 90); do
+            kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró a los $i s"; break; }
+            if grep -Eq '"pending_boot":\s*false' "$G" 2>/dev/null; then ok=yes; echo "la interfaz pintó a los $i s"; break; fi
+            sleep 1
+          done
+          sleep 5
+          IM=""; command -v magick >/dev/null && IM=magick
+          $IM import -display :99 -window root "$GITHUB_WORKSPACE/salida/captura.png" 2>/dev/null || true
+          cp "$HOME/.local/share/ethernalclient/debug.log" "$G" "$GITHUB_WORKSPACE/salida/" 2>/dev/null || true
+          kill $PID 2>/dev/null || true
+          grep -E "spawn|trap|ERROR \*\*|panic" "$GITHUB_WORKSPACE/salida/launcher.log" | head -5 || true
+          [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+
+      - name: Guardar captura y logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ strategy.job-index }}-${{ matrix.family }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  windows:
+    needs: version
+    name: Windows (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    steps:
+      - name: Instalar (silencioso)
+        shell: pwsh
+        run: |
+          $V = '${{ needs.version.outputs.v }}'
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_x64-setup.exe" -OutFile setup.exe
+          Start-Process .\setup.exe -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Ethernal Client'
+          if (-not (Test-Path "$dir\ethernal-client.exe")) { Write-Error "no se instaló en $dir"; exit 1 }
+          "DIR=$dir" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Bigotes llega al API (TLS)
+        shell: pwsh
+        run: |
+          $out = & "$env:DIR\resources\bigotes\bigotes_anticheat.exe" --handshake-test --api-base $env:API --mojang-bearer prueba-ci --instance-id smoke-test 2>&1 | Out-String
+          $out.Trim().Split("`n") | Select-Object -Last 5
+          if ($out -notmatch 'HTTP 401') { Write-Error 'Bigotes no llegó al API (esperaba 401)'; exit 1 }
+
+      - name: Java empaquetado
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:DIR\resources\java" -Directory | ForEach-Object { & "$($_.FullName)\bin\java.exe" -version 2>&1 | Select-Object -First 1 }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: El launcher arranca
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force salida | Out-Null
+          $p = Start-Process "$env:DIR\ethernal-client.exe" -PassThru
+          Start-Sleep -Seconds 40
+          if ($p.HasExited) { Write-Error "el launcher se cerró (código $($p.ExitCode))"; exit 1 }
+          $p.Refresh(); "ventana: '$($p.MainWindowTitle)'"
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("salida\captura.png")
+          Stop-Process -Id $p.Id -Force
+          if (-not $p.MainWindowTitle) { Write-Error 'el launcher no abrió ventana'; exit 1 }
+
+      - name: Guardar captura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  macos:
+    needs: version
+    name: macOS (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: aarch64 }
+          - { os: macos-latest, arch: aarch64 }
+          - { os: macos-15-intel, arch: x64 }
+    steps:
+      - name: Montar el .dmg
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          curl -fsSL -o app.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_${{ matrix.arch }}.dmg"
+          hdiutil attach app.dmg -nobrowse -quiet -mountpoint /tmp/eth
+          cp -R "/tmp/eth/Ethernal Client.app" "$HOME/"
+          hdiutil detach /tmp/eth -quiet
+          echo "APP=$HOME/Ethernal Client.app" >> "$GITHUB_ENV"
+
+      - name: Bigotes llega al API (TLS)
+        run: |
+          out=$("$APP/Contents/Resources/resources/bigotes/bigotes_anticheat" --handshake-test --api-base "$API" --mojang-bearer prueba-ci --instance-id smoke-test 2>&1 || true)
+          echo "$out" | tail -5
+          echo "$out" | grep -q "HTTP 401" || { echo "::error::Bigotes no llegó al API (esperaba 401)"; exit 1; }
+
+      - name: Java empaquetado
+        run: |
+          set -e
+          for j in "$APP"/Contents/Resources/resources/java/*/; do "$j/bin/java" -version 2>&1 | head -1; done
+
+      - name: El launcher arranca
+        run: |
+          mkdir -p salida
+          "$APP/Contents/MacOS/ethernal-client" > salida/launcher.log 2>&1 &
+          PID=$!
+          sleep 40
+          kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró"; tail -20 salida/launcher.log; exit 1; }
+          screencapture -x salida/captura.png 2>/dev/null || true
+          kill $PID 2>/dev/null || true
+          grep -iE "panic|error" salida/launcher.log | head -5 || true
+
+      - name: Guardar captura y log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
