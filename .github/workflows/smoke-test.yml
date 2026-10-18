@@ -173,8 +173,12 @@ jobs:
       - name: Java empaquetado
         shell: pwsh
         run: |
-          Get-ChildItem "$env:DIR\resources\java" -Directory | ForEach-Object { & "$($_.FullName)\bin\java.exe" -version 2>&1 | Select-Object -First 1 }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Sin Select-Object -First en la tubería: corta la salida, java termina interrumpido y deja un código distinto de 0.
+          foreach ($j in Get-ChildItem "$env:DIR\resources\java" -Directory) {
+            $o = & "$($j.FullName)\bin\java.exe" -version 2>&1
+            if ($LASTEXITCODE -ne 0) { Write-Error "$($j.Name) no arranca"; exit 1 }
+            ($o | Out-String).Trim().Split("`n")[0]
+          }
           exit 0
 
       - name: El launcher arranca
@@ -221,7 +225,9 @@ jobs:
           V="${{ needs.version.outputs.v }}"
           curl -fsSL -o app.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_${{ matrix.arch }}.dmg"
           MNT="$RUNNER_TEMP/eth"
-          hdiutil attach app.dmg -nobrowse -noautoopen -mountpoint "$MNT"
+          # El .dmg lleva el acuerdo de licencia (licenseFile en tauri.conf.json): un usuario lo acepta en una ventana;
+          # aquí se acepta solo. Sin esto hdiutil dice "attach canceled".
+          yes | PAGER=cat hdiutil attach app.dmg -nobrowse -noautoopen -mountpoint "$MNT" > /dev/null
           ls -la "$MNT"
           cp -R "$MNT/Ethernal Client.app" "$HOME/"
           hdiutil detach "$MNT"
