@@ -143,6 +143,152 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Escenarios gráficos. Sin GPU real (los runners pintan con Mesa por software), pero comprueban que el launcher
+  # sale adelante en las situaciones que dan pantalla gris/negra en equipos reales.
+  #   wayland:     sesión Wayland (Weston sin pantalla + XWayland), como GNOME/KDE de hoy. El AppImage fuerza
+  #                GDK_BACKEND=x11, así que pinta por XWayland: el camino de los usuarios de KDE Wayland.
+  #   red-segura:  se arranca con un arranque fallido ya anotado en graphics.json; el launcher debe contar el
+  #                segundo, fijar compositing por CPU para siempre y verse.
+  linux-graficos:
+    needs: version
+    name: Linux gráficos (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Wayland en Ubuntu 24.04, image: "ubuntu:24.04", family: debian, scenario: wayland }
+          - { name: Wayland en Fedora, image: "fedora:latest", family: fedora, scenario: wayland }
+          - { name: red de seguridad tras arranques sin pintar, image: "ubuntu:24.04", family: debian, scenario: red-segura }
+    container:
+      image: ${{ matrix.image }}
+      options: --cpus 4
+    steps:
+      - name: Dependencias (escritorio mínimo + Weston)
+        shell: bash
+        run: |
+          set -e
+          case "${{ matrix.family }}" in
+            debian)
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 \
+                weston xwayland fonts-dejavu-core fontconfig file procps >/dev/null ;;
+            fedora)
+              dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
+                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 weston xorg-x11-server-Xwayland dejavu-sans-fonts fontconfig \
+                file procps-ng findutils >/dev/null ;;
+          esac
+
+      - name: Bajar y extraer el AppImage
+        shell: bash
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          curl -fsSL -o app.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_amd64.AppImage"
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: El launcher arranca y pinta
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida" "$HOME/.local/share/ethernalclient"
+          G="$HOME/.local/share/ethernalclient/graphics.json"
+          if [ "${{ matrix.scenario }}" = wayland ]; then
+            export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
+            export XDG_SESSION_TYPE=wayland
+            weston --backend=headless --xwayland --socket=wayland-eth --width=1366 --height=800 \
+              > "$GITHUB_WORKSPACE/salida/weston.log" 2>&1 &
+            for i in $(seq 1 20); do ls /tmp/.X11-unix/X* >/dev/null 2>&1 && break; sleep 1; done
+            export WAYLAND_DISPLAY=wayland-eth
+            export DISPLAY=":$(ls /tmp/.X11-unix | sed -n 's/^X//p' | head -1)"
+            echo "Wayland=$WAYLAND_DISPLAY, XWayland en DISPLAY=$DISPLAY"
+          else
+            # Un arranque anterior ya quedó sin pintar: este es el segundo seguido.
+            printf '{\n  "pending_boot": true,\n  "failed_gpu_boots": 1,\n  "force_cpu": false\n}' > "$G"
+            Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
+            export DISPLAY=:99
+          fi
+          sleep 2
+          DBUS=""; command -v dbus-run-session >/dev/null && DBUS="dbus-run-session --"
+          (cd squashfs-root && exec $DBUS ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          ok=no
+          for i in $(seq 1 90); do
+            kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró a los $i s"; break; }
+            if grep -Eq '"pending_boot":\s*false' "$G" 2>/dev/null; then ok=yes; echo "la interfaz pintó a los $i s"; break; fi
+            sleep 1
+          done
+          sleep 3
+          cp "$HOME/.local/share/ethernalclient/debug.log" "$G" "$GITHUB_WORKSPACE/salida/" 2>/dev/null || true
+          kill $PID 2>/dev/null || true
+          grep -E "\[webkit\]|\[graphics\]" "$HOME/.local/share/ethernalclient/debug.log" 2>/dev/null | head -5 || true
+          [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+          if [ "${{ matrix.scenario }}" = red-segura ]; then
+            grep -Eq '"force_cpu":\s*true' "$G" || { echo "::error::tras dos arranques sin pintar no fijó compositing por CPU"; exit 1; }
+            grep -q "se fija compositing por CPU" "$HOME/.local/share/ethernalclient/debug.log" || { echo "::error::el debug.log no registra el cambio a CPU"; exit 1; }
+            echo "red de seguridad OK: compositing por CPU fijado y la interfaz se ve"
+          fi
+
+      - name: Guardar logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-${{ strategy.job-index }}-${{ matrix.scenario }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Camino acelerado de WebKit (EGL/GPU) con Mesa por software, FUERA de contenedor. El launcher elegiría CPU por
+  # detectar máquina virtual, así que se fuerza GPU con WEBKIT_DISABLE_COMPOSITING_MODE=0 (el ajuste manual del usuario).
+  # Ese modo no pasa por graphics.json: se comprueba que pinta midiendo el contraste de la captura (gris/vacía ≈ 0).
+  linux-gpu:
+    needs: version
+    name: Linux gráficos (compositing por GPU forzado)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dependencias
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            xvfb xauth dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 fonts-dejavu-core >/dev/null
+
+      - name: Bajar y extraer el AppImage
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          curl -fsSL -o app.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_amd64.AppImage"
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: El launcher pinta con compositing por GPU
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1366x800x24 +extension GLX >/dev/null 2>&1 &
+          export DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=0 LIBGL_ALWAYS_SOFTWARE=1
+          sleep 2
+          (cd squashfs-root && exec dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          sleep 40
+          kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró"; tail -20 "$GITHUB_WORKSPACE/salida/launcher.log"; exit 1; }
+          import -display :99 -window root "$GITHUB_WORKSPACE/salida/captura.png"
+          kill $PID 2>/dev/null || true
+          grep -E "\[linux/webkit\]|EGL|spawn|trap|ERROR \*\*" "$GITHUB_WORKSPACE/salida/launcher.log" | head -6 || true
+          sd=$(convert "$GITHUB_WORKSPACE/salida/captura.png" -colorspace Gray -format "%[fx:standard_deviation]" info:)
+          echo "contraste de la captura: $sd"
+          awk -v s="$sd" 'BEGIN { exit !(s > 0.03) }' || { echo "::error::la ventana está vacía o gris (contraste $sd)"; exit 1; }
+
+      - name: Guardar captura y log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-gpu-forzada
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
   windows:
     needs: version
     name: Windows (${{ matrix.os }})
