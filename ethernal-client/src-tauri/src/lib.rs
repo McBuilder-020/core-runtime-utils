@@ -25,6 +25,7 @@ mod fabric;
 mod fabric_detector;
 #[cfg(target_os = "linux")]
 mod graphics_state;
+mod graphics_report;
 // use fabric_detector::{ModAnalyzer, ModAnalysisResult}; // Comentado temporalmente hasta que se usen
 mod launch;
 mod capture_metadata;
@@ -9477,6 +9478,13 @@ fn reset_graphics_state() {
 fn ui_ready() {
     #[cfg(target_os = "linux")]
     graphics_state::mark_ui_ready();
+    graphics_report::mark_painted();
+}
+
+/// Informe gráfico del arranque que ya se ve, con lo que ve el WebView (WebGL, pantalla). Ver `graphics_report`.
+#[tauri::command]
+fn report_graphics(info: serde_json::Value) {
+    graphics_report::report_painted(info);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -9772,6 +9780,9 @@ pub fn run() {
         let _ = CPU_COMPOSITING_REASON.set(None);
     }
 
+    // Panel «Gráficos»: anota este arranque y, si el anterior no llegó a pintar, lo informa ya.
+    graphics_report::begin_boot();
+
     // Realizar limpieza única de archivos de versiones anteriores
     perform_onetime_cleanup();
 
@@ -9840,6 +9851,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_render_profile,
             ui_ready,
+            report_graphics,
             reset_graphics_state,
             greet,
             open_url,

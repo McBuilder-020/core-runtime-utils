@@ -119,7 +119,16 @@ initRenderProfile().finally(() => {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       import('@tauri-apps/api/core')
-        .then(({ invoke }) => invoke('ui_ready'))
+        .then(async ({ invoke }) => {
+          const paintMs = performance.now(); // primer fotograma visible desde que arrancó el WebView
+          await invoke('ui_ready');
+          // Informe gráfico (panel «Gráficos» del admin): unos segundos después, para no competir con el arranque.
+          setTimeout(() => {
+            import('./utils/graphicsReport')
+              .then(({ collectGraphicsInfo }) => invoke('report_graphics', { info: collectGraphicsInfo(paintMs) }))
+              .catch(() => { /* informe best-effort */ });
+          }, 3000);
+        })
         .catch(() => { /* backend viejo sin el comando: se ignora */ });
     });
   });

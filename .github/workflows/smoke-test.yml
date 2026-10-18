@@ -26,6 +26,8 @@ permissions:
 
 env:
   API: https://api.ethernalstudios.com
+  # Que el launcher no mande informes gráficos al panel desde las máquinas virtuales del CI.
+  ETH_GRAPHICS_REPORT: "0"
 
 jobs:
   version:

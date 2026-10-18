@@ -1,6 +1,6 @@
 [package]
 name = "ethernal-client"
-version = "0.10.17"
+version = "0.10.18"
 description = "Cliente oficial para entrar a los eventos de ethernal studio en minecraft"
 authors = ["Victor Serrano(LaterVICTOR)", "Thiago Solo(shimonsolo)", "Victor Cisneros(Tcborder)"]
 edition = "2021"
