@@ -7,8 +7,8 @@ name: Build Multiplataforma
 on:
   push:
     branches: [main]
-    # Un push que SOLO cambia workflows (p. ej. las pruebas de humo) no es una versión: no recompila ni publica.
-    paths-ignore: ['.github/workflows/**']
+    # Un push que SOLO cambia workflows (p. ej. las pruebas de humo) o la licencia no es una versión: no recompila ni publica.
+    paths-ignore: ['.github/workflows/**', 'LICENSE']
   workflow_dispatch:
 
 env:

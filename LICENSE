@@ -1,21 +1,70 @@
-MIT License
+LICENCIA DE SOFTWARE PROPIETARIO — ETHERNAL CLIENT
+Copyright (c) 2025-2026 Ethernal Studio. Todos los derechos reservados.
 
-Copyright (c) 2026 McBuilder-020
+1. Titularidad
+   Este software, incluido su código fuente, código objeto, binarios, recursos gráficos y documentación
+   (el «Software»), es propiedad exclusiva de Ethernal Studio y está protegido por las leyes de propiedad
+   intelectual y los tratados internacionales aplicables.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+2. Que el código sea visible no concede ningún derecho
+   El hecho de que el código fuente del Software pueda consultarse públicamente no otorga ninguna licencia ni
+   permiso. Salvo autorización previa y por escrito de Ethernal Studio, queda prohibido:
+   a) copiar, reproducir, modificar, traducir o crear obras derivadas del Software, total o parcialmente;
+   b) distribuir, publicar, sublicenciar, vender, alquilar o poner a disposición de terceros el Software o
+      cualquier parte de él, incluidos sus binarios;
+   c) usar el Software o partes de él para desarrollar, compilar o distribuir otro producto o servicio;
+   d) descompilar, desensamblar o aplicar ingeniería inversa al Software, así como eludir o desactivar sus
+      mecanismos de protección, salvo en la medida en que la ley aplicable lo permita expresamente;
+   e) eliminar o alterar los avisos de autoría, de copyright o de esta licencia.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+3. Uso del launcher por los jugadores
+   Ethernal Studio concede a los usuarios finales una licencia limitada, personal, no exclusiva, intransferible y
+   revocable para instalar y usar los binarios oficiales del Software, obtenidos exclusivamente de los canales
+   oficiales de Ethernal Studio, con el único fin de acceder a sus servicios. Esta licencia termina
+   automáticamente si se incumple cualquiera de sus condiciones.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+4. Componentes de terceros
+   El Software incluye componentes de terceros (por ejemplo, bibliotecas de código abierto y el entorno de
+   ejecución de Java) que se rigen por sus propias licencias. Esta licencia no limita los derechos que esas
+   licencias conceden sobre dichos componentes.
+
+5. Sin garantía
+   El Software se proporciona «tal cual», sin garantías de ningún tipo, expresas o implícitas. En la máxima medida
+   permitida por la ley, Ethernal Studio no será responsable de ningún daño derivado del uso o la imposibilidad
+   de uso del Software.
+
+6. Contacto
+   Para solicitar permisos: https://ethernalstudios.com
+
+--------------------------------------------------------------------------------------------------------------
+
+PROPRIETARY SOFTWARE LICENSE — ETHERNAL CLIENT
+Copyright (c) 2025-2026 Ethernal Studio. All rights reserved.
+
+1. Ownership. This software, including its source code, object code, binaries, graphic assets and documentation
+   (the "Software"), is the exclusive property of Ethernal Studio and is protected by copyright laws and
+   international treaties.
+
+2. Public visibility grants no rights. The fact that the source code can be viewed publicly does not grant any
+   license or permission. Except with the prior written permission of Ethernal Studio, you may not: (a) copy,
+   reproduce, modify, translate or create derivative works of the Software, in whole or in part; (b) distribute,
+   publish, sublicense, sell, rent or make available the Software or any part of it, including its binaries;
+   (c) use the Software or parts of it to develop, build or distribute any other product or service;
+   (d) decompile, disassemble or reverse engineer the Software, or circumvent or disable its protection
+   mechanisms, except to the extent expressly permitted by applicable law; (e) remove or alter any authorship,
+   copyright or license notices.
+
+3. Use of the launcher by players. Ethernal Studio grants end users a limited, personal, non-exclusive,
+   non-transferable and revocable license to install and use the official binaries of the Software, obtained
+   solely through Ethernal Studio's official channels, for the sole purpose of accessing its services. This
+   license terminates automatically upon any breach of its terms.
+
+4. Third-party components. The Software includes third-party components (such as open-source libraries and the
+   Java runtime) that are governed by their own licenses. This license does not limit the rights those licenses
+   grant over such components.
+
+5. No warranty. The Software is provided "as is", without warranty of any kind, express or implied. To the
+   maximum extent permitted by law, Ethernal Studio shall not be liable for any damages arising from the use of,
+   or inability to use, the Software.
+
+6. Contact. To request permissions: https://ethernalstudios.com
