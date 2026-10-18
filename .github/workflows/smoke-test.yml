@@ -198,6 +198,7 @@ jobs:
           if [ "${{ matrix.scenario }}" = wayland ]; then
             export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
             export XDG_SESSION_TYPE=wayland
+            mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix  # el contenedor no la trae: sin ella no hay XWayland
             weston --backend=headless --xwayland --socket=wayland-eth --width=1366 --height=800 \
               > "$GITHUB_WORKSPACE/salida/weston.log" 2>&1 &
             for i in $(seq 1 20); do ls /tmp/.X11-unix/X* >/dev/null 2>&1 && break; sleep 1; done
