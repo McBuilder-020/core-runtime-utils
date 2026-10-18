@@ -71,17 +71,17 @@ jobs:
             debian)
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri \
+                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 \
                 fonts-dejavu-core fontconfig file procps >/dev/null ;;
             fedora)
               dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
-                mesa-dri-drivers mesa-libGL mesa-libEGL dejavu-sans-fonts fontconfig file procps-ng findutils >/dev/null ;;
+                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 dejavu-sans-fonts fontconfig file procps-ng findutils >/dev/null ;;
             arch)
-              pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb dbus imagemagick mesa ttf-dejavu \
+              pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb dbus imagemagick mesa gtk3 ttf-dejavu \
                 fontconfig file procps-ng >/dev/null ;;
             suse)
               zypper -n -q install curl ca-certificates xorg-x11-server-Xvfb dbus-1 ImageMagick Mesa-dri Mesa-libGL1 \
-                Mesa-libEGL1 dejavu-fonts fontconfig file procps >/dev/null ;;
+                Mesa-libEGL1 libgtk-3-0 dejavu-fonts fontconfig file procps >/dev/null ;;
           esac
 
       - name: Bajar y extraer el AppImage
@@ -116,7 +116,8 @@ jobs:
           Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
           export DISPLAY=:99
           sleep 2
-          (cd squashfs-root && exec dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          DBUS=""; command -v dbus-run-session >/dev/null && DBUS="dbus-run-session --"
+          (cd squashfs-root && exec $DBUS ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
           PID=$!
           G="$HOME/.local/share/ethernalclient/graphics.json"
           ok=no
@@ -167,12 +168,14 @@ jobs:
           $out = & "$env:DIR\resources\bigotes\bigotes_anticheat.exe" --handshake-test --api-base $env:API --mojang-bearer prueba-ci --instance-id smoke-test 2>&1 | Out-String
           $out.Trim().Split("`n") | Select-Object -Last 5
           if ($out -notmatch 'HTTP 401') { Write-Error 'Bigotes no llegó al API (esperaba 401)'; exit 1 }
+          exit 0  # Bigotes sale con 7 tras el 401 esperado; GitHub falla el paso si el último programa no devuelve 0
 
       - name: Java empaquetado
         shell: pwsh
         run: |
           Get-ChildItem "$env:DIR\resources\java" -Directory | ForEach-Object { & "$($_.FullName)\bin\java.exe" -version 2>&1 | Select-Object -First 1 }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          exit 0
 
       - name: El launcher arranca
         shell: pwsh
@@ -189,6 +192,7 @@ jobs:
           $bmp.Save("salida\captura.png")
           Stop-Process -Id $p.Id -Force
           if (-not $p.MainWindowTitle) { Write-Error 'el launcher no abrió ventana'; exit 1 }
+          exit 0
 
       - name: Guardar captura
         if: always()
@@ -216,9 +220,11 @@ jobs:
           set -e
           V="${{ needs.version.outputs.v }}"
           curl -fsSL -o app.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_${{ matrix.arch }}.dmg"
-          hdiutil attach app.dmg -nobrowse -quiet -mountpoint /tmp/eth
-          cp -R "/tmp/eth/Ethernal Client.app" "$HOME/"
-          hdiutil detach /tmp/eth -quiet
+          MNT="$RUNNER_TEMP/eth"
+          hdiutil attach app.dmg -nobrowse -noautoopen -mountpoint "$MNT"
+          ls -la "$MNT"
+          cp -R "$MNT/Ethernal Client.app" "$HOME/"
+          hdiutil detach "$MNT"
           echo "APP=$HOME/Ethernal Client.app" >> "$GITHUB_ENV"
 
       - name: Bigotes llega al API (TLS)
