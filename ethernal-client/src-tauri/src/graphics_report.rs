@@ -2,8 +2,9 @@
 //!
 //! Los fallos de drivers (pantalla gris o negra) no se reproducen en el CI: allí no hay GPU. Solo aparecen en los
 //! equipos de los jugadores, así que el launcher los cuenta en dos momentos:
-//!   - al arrancar, si el arranque ANTERIOR no llegó a pintar (`unpainted_prev`). Es el único rastro que deja una
-//!     pantalla gris: aquel arranque nunca pudo informar.
+//!   - al arrancar, si el arranque ANTERIOR no llegó a pintar (`unpainted_prev`) estando vivo al menos
+//!     `boot_probe::MIN_ALIVE_SECS`: un cierre a los dos segundos no es una pantalla gris. Es el único rastro que deja
+//!     una pantalla gris: aquel arranque nunca pudo informar.
 //!   - cuando el frontend pinta su primer fotograma (`painted`), con la gráfica que ve WebGL.
 //! `painted` solo se manda si cambió algo del equipo (versión, gráfica, driver, sesión, modo de pintado) o tras un
 //! fallo, para no llenar la tabla con el mismo equipo. Todo es best-effort: nunca bloquea ni rompe el arranque.
@@ -19,9 +20,6 @@ struct State {
     /// Identificador aleatorio de esta instalación: agrupa los informes de un mismo equipo sin datos personales.
     #[serde(default)]
     install_id: String,
-    /// Este arranque todavía no ha pintado. Si sigue puesto en el siguiente, aquel no llegó a verse.
-    #[serde(default)]
-    pending: bool,
     #[serde(default)]
     last_fingerprint: String,
 }
@@ -56,9 +54,8 @@ pub fn begin_boot() {
     if state.install_id.len() < 16 {
         state.install_id = format!("{:032x}", rand::random::<u128>());
     }
-    let prev_unpainted = state.pending;
+    let prev_unpainted = crate::boot_probe::prev_failed();
     PREV_UNPAINTED.store(prev_unpainted, Ordering::SeqCst);
-    state.pending = true;
     save(&state);
     if prev_unpainted {
         let install_id = state.install_id.clone();
@@ -67,15 +64,6 @@ pub fn begin_boot() {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             send(build(&install_id, "unpainted_prev", false, Value::Null)).await;
         });
-    }
-}
-
-/// El frontend pintó su primer fotograma (comando `ui_ready`).
-pub fn mark_painted() {
-    let mut state = load();
-    if state.pending {
-        state.pending = false;
-        save(&state);
     }
 }
 
@@ -110,7 +98,15 @@ fn build(install_id: &str, kind: &str, painted: bool, frontend: Value) -> Value 
     let reason = crate::CPU_COMPOSITING_REASON.get().cloned().flatten();
     let (gpus, driver) = system_gpus();
     let renderer = frontend.get("renderer").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let gpu = if renderer.is_empty() { gpus.clone() } else { renderer };
+    // WebKit enmascara la gráfica real en Linux («Apple GPU», visto en el panel con AMD y NVIDIA): ahí manda la del
+    // sistema (/sys/class/drm); el nombre que da WebGL queda igualmente en details.frontend.renderer.
+    let gpu = if cfg!(target_os = "linux") && !gpus.is_empty() {
+        gpus.clone()
+    } else if renderer.is_empty() {
+        gpus.clone()
+    } else {
+        renderer
+    };
     let (failed_gpu_boots, force_cpu) = linux_graphics_state();
     json!({
         "install_id": install_id,
@@ -277,7 +273,74 @@ fn system_gpus() -> (String, String) {
     (cards.join("; "), drivers.join(", "))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Valores `REG_SZ` de una clave llamada `value` en la salida de `reg query /s /v <value>`. Se separa del acceso al
+/// registro para poder probarlo en cualquier sistema.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn parse_reg_values(output: &str, value: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix(value)?;
+            // «DriverDesc» y no «DriverDescription»: tras el nombre solo puede venir espacio.
+            if !rest.starts_with(char::is_whitespace) {
+                return None;
+            }
+            let (_, data) = rest.trim_start().split_once("REG_SZ")?;
+            let data = data.trim();
+            if data.is_empty() { None } else { Some(data.to_string()) }
+        })
+        .collect()
+}
+
+/// Windows: las gráficas y su driver, del registro (clase de adaptadores de pantalla). Es el respaldo para cuando
+/// WebGL no da el nombre (visto en el 23 % de los equipos del panel).
+#[cfg(target_os = "windows")]
+fn system_gpus() -> (String, String) {
+    use std::os::windows::process::CommandExt;
+    let query = |value: &str| -> Vec<String> {
+        std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}",
+                "/s",
+                "/v",
+                value,
+            ])
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .output()
+            .ok()
+            .map(|o| parse_reg_values(&String::from_utf8_lossy(&o.stdout), value))
+            .unwrap_or_default()
+    };
+    let mut names = query("DriverDesc");
+    names.sort();
+    names.dedup();
+    let mut versions = query("DriverVersion");
+    versions.sort();
+    versions.dedup();
+    (names.join("; "), versions.join(", "))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn system_gpus() -> (String, String) {
     (String::new(), String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\r\n    DriverDesc    REG_SZ    NVIDIA GeForce RTX 3060\r\n\r\nHKEY_LOCAL_MACHINE\\...\\0001\r\n    DriverDesc    REG_SZ    AMD Radeon(TM) Graphics\r\n    DriverDescription    REG_SZ    no debe salir\r\n";
+
+    #[test]
+    fn lee_las_gpus_del_registro_y_no_confunde_claves_parecidas() {
+        let v = parse_reg_values(SAMPLE, "DriverDesc");
+        assert_eq!(v, vec!["NVIDIA GeForce RTX 3060".to_string(), "AMD Radeon(TM) Graphics".to_string()]);
+    }
+
+    #[test]
+    fn salida_vacia_o_con_error_no_da_nada() {
+        assert!(parse_reg_values("", "DriverDesc").is_empty());
+        assert!(parse_reg_values("ERROR: no se encuentra la clave", "DriverDesc").is_empty());
+    }
 }

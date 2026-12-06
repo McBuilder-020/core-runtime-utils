@@ -23,9 +23,12 @@ mod auth;
 use auth::{AuthState, auth_begin, auth_poll, get_access_token, get_current_profile, refresh_user_info, initialize_auth_state_command, clear_auth_session, check_user_ban_status, admin_self_unban, admin_self_activate, get_user_capes, activate_cape, deactivate_cape, apply_skin, get_current_skin, invalidate_skin_cache};
 mod fabric;
 mod fabric_detector;
-#[cfg(target_os = "linux")]
+// En `test` se compila en todos los sistemas: su lógica de decisión es pura y se prueba también en Windows.
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod graphics_state;
 mod graphics_report;
+mod boot_probe;
 // use fabric_detector::{ModAnalyzer, ModAnalysisResult}; // Comentado temporalmente hasta que se usen
 mod launch;
 mod capture_metadata;
@@ -9478,12 +9481,13 @@ fn reset_graphics_state() {
 fn ui_ready() {
     #[cfg(target_os = "linux")]
     graphics_state::mark_ui_ready();
-    graphics_report::mark_painted();
+    boot_probe::mark_painted();
 }
 
 /// Informe gráfico del arranque que ya se ve, con lo que ve el WebView (WebGL, pantalla). Ver `graphics_report`.
 #[tauri::command]
-fn report_graphics(info: serde_json::Value) {
+async fn report_graphics(info: serde_json::Value) {
+    // async: en Windows consulta el registro (reg.exe) y no debe hacerlo en el hilo principal de la ventana.
     graphics_report::report_painted(info);
 }
 
@@ -9666,6 +9670,9 @@ fn cleanup_cached_loaders_one_shot() {
 }
 
 pub fn run() {
+    // Mide si este arranque llega a pintar y evalúa el anterior (decide GPU o CPU y alimenta el panel de gráficos).
+    boot_probe::begin();
+
     // Performance fixes para Linux/webkit2gtk — SETEAR ANTES de inicializar
     // Tauri/WebKit. El default de webkit2gtk-4.1 usa DMA-BUF rendering que es
     // flaky con muchas combos GPU+driver (NVIDIA, Intel Mesa con kernels

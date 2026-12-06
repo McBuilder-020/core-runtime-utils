@@ -149,8 +149,12 @@ jobs:
   # sale adelante en las situaciones que dan pantalla gris/negra en equipos reales.
   #   wayland:     sesión Wayland (Weston sin pantalla + XWayland), como GNOME/KDE de hoy. El AppImage fuerza
   #                GDK_BACKEND=x11, así que pinta por XWayland: el camino de los usuarios de KDE Wayland.
-  #   red-segura:  se arranca con un arranque fallido ya anotado en graphics.json; el launcher debe contar el
-  #                segundo, fijar compositing por CPU para siempre y verse.
+  #   red-segura:  el arranque anterior estuvo vivo 2 min sin pintar (pantalla gris) y ya había un fallo anotado: el
+  #                launcher debe contar el segundo, fijar compositing por CPU y verse.
+  #   cierre-rapido: el anterior se cerró a los 2 s (probar el launcher, abrirlo por error). NO es un fallo gráfico:
+  #                no debe sumar ni fijar CPU (antes dos cierres rápidos dejaban un equipo en CPU para siempre).
+  #   reintento-gpu: equipo fijado en CPU hace mucho (o con un estado de una versión sin fecha): el launcher debe
+  #                volver a probar la GPU una vez y, si pinta, quitar el modo CPU.
   linux-graficos:
     needs: version
     name: Linux gráficos (${{ matrix.name }})
@@ -162,6 +166,8 @@ jobs:
           - { name: Wayland en Ubuntu 24.04, image: "ubuntu:24.04", family: debian, scenario: wayland }
           - { name: Wayland en Fedora, image: "fedora:latest", family: fedora, scenario: wayland }
           - { name: red de seguridad tras arranques sin pintar, image: "ubuntu:24.04", family: debian, scenario: red-segura }
+          - { name: un cierre rápido no cuenta como fallo, image: "ubuntu:24.04", family: debian, scenario: cierre-rapido }
+          - { name: reintento de la GPU tras un periodo en CPU, image: "ubuntu:24.04", family: debian, scenario: reintento-gpu }
     container:
       image: ${{ matrix.image }}
       options: --cpus 4
@@ -208,8 +214,20 @@ jobs:
             export DISPLAY=":$(ls /tmp/.X11-unix | sed -n 's/^X//p' | head -1)"
             echo "Wayland=$WAYLAND_DISPLAY, XWayland en DISPLAY=$DISPLAY"
           else
-            # Un arranque anterior ya quedó sin pintar: este es el segundo seguido.
-            printf '{\n  "pending_boot": true,\n  "failed_gpu_boots": 1,\n  "force_cpu": false\n}' > "$G"
+            # Se siembra el estado que dejó el arranque anterior. boot-probe.json lo lee el launcher nuevo (vivió
+            # alive_at-boot_at segundos sin pintar); graphics.json lo leían las versiones anteriores.
+            P="$HOME/.local/share/ethernalclient/boot-probe.json"
+            case "${{ matrix.scenario }}" in
+              red-segura)
+                printf '{"pending":true,"boot_at":1000,"alive_at":1120}' > "$P"
+                printf '{"pending_boot":true,"failed_gpu_boots":1,"force_cpu":false}' > "$G" ;;
+              cierre-rapido)
+                printf '{"pending":true,"boot_at":1000,"alive_at":1002}' > "$P"
+                printf '{"pending_boot":true,"failed_gpu_boots":1,"force_cpu":false}' > "$G" ;;
+              reintento-gpu)
+                printf '{"pending":false,"boot_at":0,"alive_at":0}' > "$P"
+                printf '{"pending_boot":false,"failed_gpu_boots":0,"force_cpu":true}' > "$G" ;;
+            esac
             Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
             export DISPLAY=:99
           fi
@@ -228,10 +246,22 @@ jobs:
           kill $PID 2>/dev/null || true
           grep -E "\[webkit\]|\[graphics\]" "$HOME/.local/share/ethernalclient/debug.log" 2>/dev/null | head -5 || true
           [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+          D="$HOME/.local/share/ethernalclient/debug.log"
           if [ "${{ matrix.scenario }}" = red-segura ]; then
             grep -Eq '"force_cpu":\s*true' "$G" || { echo "::error::tras dos arranques sin pintar no fijó compositing por CPU"; exit 1; }
-            grep -q "se fija compositing por CPU" "$HOME/.local/share/ethernalclient/debug.log" || { echo "::error::el debug.log no registra el cambio a CPU"; exit 1; }
+            grep -q "se fija compositing por CPU" "$D" || { echo "::error::el debug.log no registra el cambio a CPU"; exit 1; }
             echo "red de seguridad OK: compositing por CPU fijado y la interfaz se ve"
+          fi
+          if [ "${{ matrix.scenario }}" = cierre-rapido ]; then
+            grep -Eq '"force_cpu":\s*false' "$G" || { echo "::error::un cierre rápido fijó el modo CPU"; exit 1; }
+            grep -q "se fija compositing por CPU" "$D" && { echo "::error::un cierre rápido se contó como fallo gráfico"; exit 1; }
+            echo "cierre rápido OK: no cuenta como fallo"
+          fi
+          if [ "${{ matrix.scenario }}" = reintento-gpu ]; then
+            grep -q "se vuelve a probar la GPU" "$D" || { echo "::error::no reintentó la GPU"; exit 1; }
+            grep -Eq '"force_cpu":\s*false' "$G" || { echo "::error::el reintento no quitó el modo CPU"; exit 1; }
+            grep -Eq '"probation":\s*false' "$G" || { echo "::error::la prueba de la GPU no se dio por superada al pintar"; exit 1; }
+            echo "reintento OK: GPU probada y modo CPU retirado"
           fi
 
       - name: Guardar logs

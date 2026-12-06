@@ -13,8 +13,8 @@ use tauri::Emitter;
 /// "Super Hidden" hace que Explorer NO muestre el directorio aunque el usuario
 /// tenga "Mostrar archivos ocultos" activado — sólo se ve si además desmarca
 /// "Ocultar archivos protegidos del sistema operativo" (off por default).
-/// Aplica recursivo para que las subcarpetas (net/, fabricmc/, fabric-loader/)
-/// hereden el flag y queden invisibles.
+/// Solo se marca la carpeta indicada, no su contenido (ver el comentario en el código
+/// sobre por qué no se usa /S /D).
 ///
 /// macOS: equivalente con `chflags hidden`. -R no aplica a directorios igual
 /// que en Windows, pero el toplevel oculto basta porque Finder no entra a un
@@ -30,11 +30,19 @@ pub fn mark_hidden(path: &Path) {
 
     #[cfg(windows)]
     {
+        use std::os::windows::fs::MetadataExt;
         use std::os::windows::process::CommandExt;
+        // Si ya está oculta no se lanza ningún proceso (esto se llama en cada lanzamiento).
+        if let Ok(meta) = fs::metadata(path) {
+            if !needs_hidden_flag(meta.file_attributes()) { return; }
+        }
         let mut cmd = std::process::Command::new("attrib");
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW — sin ventana de consola
-        // /S /D = recursivo + aplicar a directorios. +S +H = super hidden.
-        cmd.args(["+S", "+H", &p, "/S", "/D"]);
+        // SIN /S /D: con /S, attrib toma el último componente como PATRÓN y lo busca en la carpeta padre y TODAS sus
+        // subcarpetas. Para %LOCALAPPDATA%\.runtime eso era recorrer todo AppData\Local en cada lanzamiento (9-12 s en
+        // un equipo rápido, minutos con disco lento o un %TEMP% enorme), con el launcher parado en «Asegurando
+        // librerías Fabric». Ocultar la carpeta de arriba basta: Explorer no entra en una carpeta oculta de sistema.
+        cmd.args(["+S", "+H", &p]);
         let _ = cmd.output();
     }
 
@@ -46,6 +54,31 @@ pub fn mark_hidden(path: &Path) {
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let _ = path; // Linux: noop (renombrar a . rompería el classpath)
+    }
+}
+
+/// ¿Le falta a la carpeta alguno de los dos atributos (oculto 0x2, sistema 0x4)? Lógica pura para poder probarla.
+#[cfg(any(windows, test))]
+fn needs_hidden_flag(attrs: u32) -> bool {
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    attrs & (HIDDEN | SYSTEM) != (HIDDEN | SYSTEM)
+}
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::needs_hidden_flag;
+
+    #[test]
+    fn una_carpeta_ya_oculta_de_sistema_no_relanza_attrib() {
+        assert!(!needs_hidden_flag(0x2 | 0x4 | 0x10)); // oculta + sistema + directorio
+    }
+
+    #[test]
+    fn si_falta_cualquiera_de_los_dos_atributos_se_marca() {
+        assert!(needs_hidden_flag(0x10)); // directorio normal
+        assert!(needs_hidden_flag(0x2 | 0x10)); // solo oculta
+        assert!(needs_hidden_flag(0x4 | 0x10)); // solo sistema
     }
 }
 
