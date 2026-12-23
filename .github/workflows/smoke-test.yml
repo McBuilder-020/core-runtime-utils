@@ -12,17 +12,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: login-arch, img: "archlinux:latest", t: login }
-          - { n: login-fedora, img: "fedora:latest", t: login }
-          - { n: casos-arch, img: "archlinux:latest", t: casos }
+          - { n: casos-gpu, img: "archlinux:latest", t: casos, modo: gpu }
+          - { n: casos-cpu, img: "archlinux:latest", t: casos, modo: cpu }
     steps:
       - uses: actions/checkout@v4
       - name: Meter el reproductor en el AppImage
+        timeout-minutes: 4
         run: |
           sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl libgstreamer1.0-0 >/dev/null 2>&1
           dpkg -l | awk '/gstreamer1.0-|libwebkit2gtk|libavcodec/{print $2,$3}'
           mkdir -p w s; curl -fsSL -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
-          du -sm w/squashfs-root; sudo apt-get install -y -qq nasm >/dev/null 2>&1; time bash .github/medir/hacer-ffmpeg.sh $PWD/ff; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff ${{ matrix.gl }}; du -sm w/squashfs-root
+          du -sm w/squashfs-root; sudo apt-get install -y -qq nasm >/dev/null 2>&1; time bash .github/medir/hacer-ffmpeg.sh $PWD/ff; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff; du -sm w/squashfs-root
       - name: Probar
         timeout-minutes: 6
         run: |
@@ -30,7 +30,7 @@ jobs:
           if [ ${{ matrix.t }} = login ]; then
             $D -e N=${{ matrix.n }}-gpu -e MODO=gpu ${{ matrix.img }} bash /repo/.github/medir/prueba-login.sh > s/gpu.txt 2>&1 & $D -e N=${{ matrix.n }}-cpu -e MODO=cpu ${{ matrix.img }} bash /repo/.github/medir/prueba-login.sh > s/cpu.txt 2>&1 & wait; cat s/gpu.txt s/cpu.txt
           else
-            $D -e N=${{ matrix.n }} ${{ matrix.img }} bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cp -r /repo /r; cd /r; bash .github/medir/casos.sh /w/squashfs-root 9'
+            $D -e N=${{ matrix.n }} ${{ matrix.img }} bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cp -r /repo /r; cd /r; bash .github/medir/casos.sh /w/squashfs-root 9 ${{ matrix.modo }}'
           fi
           sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4

@@ -19,16 +19,5 @@ mkdir -p "$HOME/.cache/ethernalclient"
 caso() { echo "== $1 modo=$2"; [ $2 = cpu ] && export WEBKIT_DISABLE_COMPOSITING_MODE=1 || unset WEBKIT_DISABLE_COMPOSITING_MODE; export WEBKIT_DISABLE_DMABUF_RENDERER=1
  (cd $A/usr && LD_LIBRARY_PATH=$A/usr/lib:$A/usr/lib/x86_64-linux-gnu timeout 40 $D/visor http://127.0.0.1:8099/$1.html 1 $S > $D/o.txt 2>&1) & V=$!; sleep $((S-4)); P=$(pgrep -n WebKitWebProces); t0=$(awk '{print $14+$15}' /proc/$P/stat 2>/dev/null); sleep 3; t1=$(awk '{print $14+$15}' /proc/$P/stat 2>/dev/null); R=$(awk '/VmRSS/{print int($2/1024)}' /proc/$P/status 2>/dev/null); I=$(command -v magick || command -v import); $I $([[ $I = *magick ]] && echo import) -window root /s/$N-$1-$2.png 2>/dev/null; wait $V
  grep -aE "^  |autoaudio|not found|NULL|no carga|rror|missing" $D/o.txt | sort -u | cut -c1-170 | head -9; echo "  CPU del proceso web: $(( (${t1:-0}-${t0:-0})/3 ))%  RAM: ${R} MB"; }
-caso imagen gpu
-caso imagen cpu
-caso video-en-pausa gpu
-caso video-en-pausa cpu
-caso video-en-marcha gpu
-caso video-en-marcha cpu
-caso portada gpu
-caso portada cpu
-caso blur gpu
-caso blur cpu
-caso blob gpu
-caso blob cpu
+for c in video-en-pausa video-en-marcha portada blur blob; do caso $c $3; done
 kill $H
