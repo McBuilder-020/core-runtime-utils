@@ -1,39 +1,433 @@
 name: Pruebas de humo
+
+# Prueba los INSTALADORES PUBLICADOS en el Release (lo mismo que bajan los jugadores) en varios sistemas. No compila ni
+# publica nada: es independiente del workflow de releases. Corre solo al terminar un build y a mano para cualquier versión.
+#
+# Qué comprueba en cada sistema:
+#   - el launcher arranca y sigue vivo (y en Linux, que la interfaz PINTÓ: el frontend llama a ui_ready tras su primer
+#     fotograma y eso deja "pending_boot": false en ~/.local/share/ethernalclient/graphics.json)
+#   - Bigotes llega al API por HTTPS: con un token falso el servidor debe contestar 401 (red + certificados OK)
+#   - los dos Java empaquetados arrancan
+# Deja como artefacto una captura de la ventana y los logs. Sin GPU (los runners pintan por software): no detecta fallos
+# de drivers gráficos ni de antivirus de terceros.
+
 on:
+  workflow_run:
+    workflows: ["Build Multiplataforma"]
+    types: [completed]
   workflow_dispatch:
     inputs:
-      version: { description: "sin uso", required: false, default: "" }
-permissions: { contents: read, actions: read }
+      version:
+        description: "Versión a probar (ej. 0.10.17). Vacío = la última publicada"
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  API: https://api.ethernalstudios.com
+  # Que el launcher no mande informes gráficos al panel desde las máquinas virtuales del CI.
+  ETH_GRAPHICS_REPORT: "0"
+
 jobs:
-  probar:
-    name: gles ${{ matrix.n }}
-    runs-on: ubuntu-22.04
+  version:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ github.event.inputs.version }}
+        run: |
+          V="${INPUT#v}"
+          [ -n "$V" ] || V=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName | sed 's/^v//')
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          echo "Se prueba la v$V"
+
+  linux:
+    needs: version
+    name: Linux (${{ matrix.name }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { n: debian12-cpu, img: "debian:12", modo: cpu }
-          - { n: debian12-gpu, img: "debian:12", modo: gpu }
-          - { n: ubuntu22-cpu, img: "ubuntu:22.04", modo: cpu }
-          - { n: ubuntu22-gpu, img: "ubuntu:22.04", modo: gpu }
-          - { n: ubuntu24-gpu, img: "ubuntu:24.04", modo: gpu }
-          - { n: fedora-cpu, img: "fedora:latest", modo: cpu }
-          - { n: fedora-gpu, img: "fedora:latest", modo: gpu }
-          - { n: antes-debian12-gpu, img: "debian:12", modo: gpu, sin: 1 }
+          - { name: Ubuntu 22.04, image: "ubuntu:22.04", family: debian }
+          - { name: Ubuntu 24.04, image: "ubuntu:24.04", family: debian }
+          - { name: Debian 12, image: "debian:12", family: debian }
+          - { name: Fedora, image: "fedora:latest", family: fedora }
+          - { name: Arch, image: "archlinux:latest", family: arch }
+          - { name: openSUSE Tumbleweed, image: "opensuse/tumbleweed:latest", family: suse }
+          - { name: Ubuntu 24.04 con 2 CPU y 4 GB, image: "ubuntu:24.04", family: debian, options: "--cpus 2 --memory 4g" }
+    container:
+      image: ${{ matrix.image }}
+      options: ${{ matrix.options || '--cpus 4' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: appimage-prueba, path: w, run-id: "51436283392", github-token: "${{ github.token }}" }
-      - timeout-minutes: 6
+      - name: Dependencias de escritorio mínimas
+        shell: bash
         run: |
-          mkdir -p s shim; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
-          sudo apt-get install -y -qq libgl1 libgles-dev >/dev/null 2>&1 || true
-          # Librería vacía que solo depende de libGL.so.1: dlsym sobre ella encuentra las funciones de la del sistema.
-          echo 'int ethernal_gles_puente;' > v.c; gcc -shared -nostdlib -o shim/libGLESv2.so.2 v.c -Wl,-soname,libGLESv2.so.2 -Wl,--no-as-needed -l:libGL.so.1
-          readelf -d shim/libGLESv2.so.2 | grep -E "NEEDED|SONAME"; ls -la shim
-          echo "funciones de GLES 3.2 que libGL.so.1 no exporta:"; grep -ohE "\bgl[A-Z][A-Za-z0-9]+ \(" /usr/include/GLES3/gl32.h | tr -d ' (' | sort -u > a; nm -D --defined-only /lib/x86_64-linux-gnu/libGL.so.1 | awk '{print $3}' | sort -u > b; comm -23 a b | tr '\n' ' '; wc -l < a
-          E=(); [ -n "${{ matrix.sin }}" ] || E=(-e PUENTE=1)
-          docker run --rm --privileged --shm-size 1g "${E[@]}" -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/shim:/shim:ro -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
-      - uses: actions/upload-artifact@v4
+          set -e
+          case "${{ matrix.family }}" in
+            debian)
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 \
+                fonts-dejavu-core fontconfig file procps xdotool >/dev/null ;;
+            fedora)
+              dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
+                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 dejavu-sans-fonts fontconfig file procps-ng findutils xdotool >/dev/null ;;
+            arch)
+              pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb dbus imagemagick mesa gtk3 ttf-dejavu \
+                fontconfig file procps-ng xdotool >/dev/null ;;
+            suse)
+              zypper -n -q install curl ca-certificates xorg-x11-server-Xvfb dbus-1 ImageMagick Mesa-dri Mesa-libGL1 \
+                Mesa-libEGL1 libgtk-3-0 dejavu-fonts fontconfig file procps xdotool >/dev/null ;;
+          esac
+
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: art, run-id: "51440372771", github-token: "${{ github.token }}" }
+      - name: Bajar y extraer el AppImage
+        shell: bash
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          cp "$GITHUB_WORKSPACE/art/a.AppImage" app.AppImage
+          chmod +x app.AppImage
+          # Sin FUSE dentro del contenedor: se extrae y se arranca su AppRun (hace el mismo chdir que el montaje).
+          ./app.AppImage --appimage-extract >/dev/null
+          echo "RES=$PWD/squashfs-root/usr/lib/Ethernal Client/resources" >> "$GITHUB_ENV"
+
+      - name: Bigotes llega al API (TLS)
+        shell: bash
+        run: |
+          out=$("$RES/bigotes/bigotes_anticheat" --handshake-test --api-base "$API" --mojang-bearer prueba-ci --instance-id smoke-test 2>&1 || true)
+          echo "$out" | tail -5
+          echo "$out" | grep -q "HTTP 401" || { echo "::error::Bigotes no llegó al API (esperaba 401)"; exit 1; }
+
+      - name: Java empaquetado
+        shell: bash
+        run: |
+          set -e
+          for j in "$RES"/java/*/; do "$j/bin/java" -version 2>&1 | head -1; done
+
+      - name: El launcher arranca y pinta
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
+          export DISPLAY=:99
+          sleep 2
+          DBUS=""; command -v dbus-run-session >/dev/null && DBUS="dbus-run-session --"
+          (cd squashfs-root && exec $DBUS ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          G="$HOME/.local/share/ethernalclient/graphics.json"
+          ok=no
+          for i in $(seq 1 90); do
+            kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró a los $i s"; break; }
+            if grep -Eq '"pending_boot":\s*false' "$G" 2>/dev/null; then ok=yes; echo "la interfaz pintó a los $i s"; break; fi
+            sleep 1
+          done
+          sleep 5
+          IM=""; command -v magick >/dev/null && IM=magick
+          $IM import -display :99 -window root "$GITHUB_WORKSPACE/salida/captura.png" 2>/dev/null || true
+          # Pantalla de entrada: se elige idioma y se deja pasar el pase de fondos entero (5 imágenes y 2 vídeos, 8 s
+          # cada uno). Los vídeos tienen que MOVERSE: hasta la 0.10.21 el primero tumbaba el WebKitWebProcess, y con los
+          # plugins puestos WebKit aún los dejaba clavados en el primer fotograma. Se compara la parte del fondo una vez
+          # por segundo: una imagen solo cambia en los fundidos (unos 3 s); un vídeo, todo el rato.
+          vivo=yes
+          LOG="$HOME/.local/share/ethernalclient/debug.log"
+          if [ "$ok" = yes ]; then
+            W=$(xdotool search --name "Ethernal Client" | tail -1); eval "$(xdotool getwindowgeometry --shell "$W")"
+            for p in "640 365" "640 568"; do
+              set -- $p; xdotool mousemove $((X + $1)) $((Y + $2)); sleep 0.5; xdotool click 1; sleep 1
+            done
+            mov=""; antes=""; fin=$((SECONDS + 60)); n=0
+            while [ $SECONDS -lt $fin ]; do
+              pgrep WebKitWebProces >/dev/null || { vivo=no; echo "::error::el WebKitWebProcess se cayó en la pantalla de entrada"; break; }
+              ahora=$($IM import -display :99 -window root -crop "300x700+$((X + 5))+$((Y + 5))" -resize 25% ppm:- 2>/dev/null | md5sum || true)
+              [ "$ahora" = "$antes" ] && mov="$mov." || mov="$mov#"; antes=$ahora; n=$((n + 1))
+              case $n in 5|27|30|51|54) $IM import -display :99 -window root "$GITHUB_WORKSPACE/salida/entrada-$n.png" 2>/dev/null || true ;; esac
+              sleep 0.8
+            done
+            echo "movimiento del fondo: $mov"
+            videos=$(echo "$mov" | { grep -oE '#{6,}' || true; } | wc -l)
+            [ "$videos" -ge 2 ] || { vivo=no; echo "::error::los vídeos de la pantalla de entrada no se mueven ($videos de 2)"; }
+            # El launcher recarga la página si el proceso web se cae: sin mirar su registro, la caída pasaría por buena.
+            grep -q "el proceso web ha terminado" "$LOG" && { vivo=no; echo "::error::el WebKitWebProcess se cayó y el launcher lo recargó"; }
+            grep -q "vídeos de la interfaz: apagados" "$LOG" && { vivo=no; echo "::error::el AppImage no lleva los plugins de vídeo"; }
+          fi
+          cp "$HOME/.local/share/ethernalclient/debug.log" "$G" "$GITHUB_WORKSPACE/salida/" 2>/dev/null || true
+          kill $PID 2>/dev/null || true
+          grep -E "spawn|trap|ERROR \*\*|panic" "$GITHUB_WORKSPACE/salida/launcher.log" | head -5 || true
+          [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+          [ "$vivo" = yes ] || exit 1
+
+      - name: Guardar captura y logs
         if: always()
-        with: { name: "${{ matrix.n }}", path: s/, retention-days: 2 }
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ strategy.job-index }}-${{ matrix.family }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Escenarios gráficos. Sin GPU real (los runners pintan con Mesa por software), pero comprueban que el launcher
+  # sale adelante en las situaciones que dan pantalla gris/negra en equipos reales.
+  #   wayland:     sesión Wayland (Weston sin pantalla + XWayland), como GNOME/KDE de hoy. El AppImage fuerza
+  #                GDK_BACKEND=x11, así que pinta por XWayland: el camino de los usuarios de KDE Wayland.
+  #   red-segura:  el arranque anterior estuvo vivo 2 min sin pintar (pantalla gris) y ya había un fallo anotado: el
+  #                launcher debe contar el segundo, fijar compositing por CPU y verse.
+  #   cierre-rapido: el anterior se cerró a los 2 s (probar el launcher, abrirlo por error). NO es un fallo gráfico:
+  #                no debe sumar ni fijar CPU (antes dos cierres rápidos dejaban un equipo en CPU para siempre).
+  #   reintento-gpu: equipo fijado en CPU hace mucho (o con un estado de una versión sin fecha): el launcher debe
+  #                volver a probar la GPU una vez y quitar el modo CPU.
+  linux-graficos:
+    needs: version
+    name: Linux gráficos (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Wayland en Ubuntu 24.04, image: "ubuntu:24.04", family: debian, scenario: wayland }
+          - { name: Wayland en Fedora, image: "fedora:latest", family: fedora, scenario: wayland }
+          - { name: red de seguridad tras arranques sin pintar, image: "ubuntu:24.04", family: debian, scenario: red-segura }
+          - { name: un cierre rápido no cuenta como fallo, image: "ubuntu:24.04", family: debian, scenario: cierre-rapido }
+          - { name: reintento de la GPU tras un periodo en CPU, image: "ubuntu:24.04", family: debian, scenario: reintento-gpu }
+    container:
+      image: ${{ matrix.image }}
+      options: --cpus 4
+    steps:
+      - name: Dependencias (escritorio mínimo + Weston)
+        shell: bash
+        run: |
+          set -e
+          case "${{ matrix.family }}" in
+            debian)
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+                curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 \
+                weston xwayland fonts-dejavu-core fontconfig file procps >/dev/null ;;
+            fedora)
+              dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
+                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 weston xorg-x11-server-Xwayland dejavu-sans-fonts fontconfig \
+                file procps-ng findutils >/dev/null ;;
+          esac
+
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: art, run-id: "51440372771", github-token: "${{ github.token }}" }
+      - name: Bajar y extraer el AppImage
+        shell: bash
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          cp "$GITHUB_WORKSPACE/art/a.AppImage" app.AppImage
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: El launcher arranca y pinta
+        shell: bash
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida" "$HOME/.local/share/ethernalclient"
+          G="$HOME/.local/share/ethernalclient/graphics.json"
+          if [ "${{ matrix.scenario }}" = wayland ]; then
+            export XDG_RUNTIME_DIR="$(mktemp -d)"; chmod 700 "$XDG_RUNTIME_DIR"
+            export XDG_SESSION_TYPE=wayland
+            mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix  # el contenedor no la trae: sin ella no hay XWayland
+            weston --backend=headless --xwayland --socket=wayland-eth --width=1366 --height=800 \
+              > "$GITHUB_WORKSPACE/salida/weston.log" 2>&1 &
+            for i in $(seq 1 20); do ls /tmp/.X11-unix/X* >/dev/null 2>&1 && break; sleep 1; done
+            export WAYLAND_DISPLAY=wayland-eth
+            export DISPLAY=":$(ls /tmp/.X11-unix | sed -n 's/^X//p' | head -1)"
+            echo "Wayland=$WAYLAND_DISPLAY, XWayland en DISPLAY=$DISPLAY"
+          else
+            # Se siembra el estado que dejó el arranque anterior. boot-probe.json lo lee el launcher nuevo (vivió
+            # alive_at-boot_at segundos sin pintar); graphics.json lo leían las versiones anteriores.
+            P="$HOME/.local/share/ethernalclient/boot-probe.json"
+            case "${{ matrix.scenario }}" in
+              red-segura)
+                printf '{"pending":true,"boot_at":1000,"alive_at":1120}' > "$P"
+                printf '{"pending_boot":true,"failed_gpu_boots":1,"force_cpu":false}' > "$G" ;;
+              cierre-rapido)
+                printf '{"pending":true,"boot_at":1000,"alive_at":1002}' > "$P"
+                printf '{"pending_boot":true,"failed_gpu_boots":1,"force_cpu":false}' > "$G" ;;
+              reintento-gpu)
+                printf '{"pending":false,"boot_at":0,"alive_at":0}' > "$P"
+                printf '{"pending_boot":false,"failed_gpu_boots":0,"force_cpu":true}' > "$G" ;;
+            esac
+            Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 &
+            export DISPLAY=:99
+          fi
+          sleep 2
+          DBUS=""; command -v dbus-run-session >/dev/null && DBUS="dbus-run-session --"
+          (cd squashfs-root && exec $DBUS ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          ok=no
+          for i in $(seq 1 90); do
+            kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró a los $i s"; break; }
+            if grep -Eq '"pending_boot":\s*false' "$G" 2>/dev/null; then ok=yes; echo "la interfaz pintó a los $i s"; break; fi
+            sleep 1
+          done
+          sleep 3
+          cp "$HOME/.local/share/ethernalclient/debug.log" "$G" "$GITHUB_WORKSPACE/salida/" 2>/dev/null || true
+          kill $PID 2>/dev/null || true
+          grep -E "\[webkit\]|\[graphics\]" "$HOME/.local/share/ethernalclient/debug.log" 2>/dev/null | head -5 || true
+          [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+          D="$HOME/.local/share/ethernalclient/debug.log"
+          if [ "${{ matrix.scenario }}" = red-segura ]; then
+            grep -Eq '"force_cpu":\s*true' "$G" || { echo "::error::tras dos arranques sin pintar no fijó compositing por CPU"; exit 1; }
+            grep -q "se fija compositing por CPU" "$D" || { echo "::error::el debug.log no registra el cambio a CPU"; exit 1; }
+            echo "red de seguridad OK: compositing por CPU fijado y la interfaz se ve"
+          fi
+          if [ "${{ matrix.scenario }}" = cierre-rapido ]; then
+            grep -Eq '"force_cpu":\s*false' "$G" || { echo "::error::un cierre rápido fijó el modo CPU"; exit 1; }
+            grep -q "se fija compositing por CPU" "$D" && { echo "::error::un cierre rápido se contó como fallo gráfico"; exit 1; }
+            echo "cierre rápido OK: no cuenta como fallo"
+          fi
+          if [ "${{ matrix.scenario }}" = reintento-gpu ]; then
+            grep -q "se vuelve a probar la GPU" "$D" || { echo "::error::no reintentó la GPU"; exit 1; }
+            grep -Eq '"force_cpu":\s*false' "$G" || { echo "::error::el reintento no quitó el modo CPU"; exit 1; }
+            # Que la prueba quede superada se mira en linux-ventana-vacia: en un contenedor se pinta por CPU, no hay GPU que probar.
+            echo "reintento OK: modo CPU retirado"
+          fi
+
+      - name: Guardar logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-${{ strategy.job-index }}-${{ matrix.scenario }}
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Camino acelerado de WebKit (EGL/GPU) con Mesa por software, FUERA de contenedor. El launcher elegiría CPU por
+  # detectar máquina virtual, así que se fuerza GPU con WEBKIT_DISABLE_COMPOSITING_MODE=0 (el ajuste manual del usuario).
+  # Ese modo no pasa por graphics.json: se comprueba que pinta midiendo el contraste de la captura (gris/vacía ≈ 0).
+  linux-gpu:
+    needs: version
+    name: Linux gráficos (compositing por GPU forzado)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dependencias
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            xvfb xauth dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 fonts-dejavu-core >/dev/null
+
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: art, run-id: "51440372771", github-token: "${{ github.token }}" }
+      - name: Bajar y extraer el AppImage
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          cp "$GITHUB_WORKSPACE/art/a.AppImage" app.AppImage
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: El launcher pinta con compositing por GPU
+        run: |
+          export HOME="$(mktemp -d)"
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1366x800x24 +extension GLX >/dev/null 2>&1 &
+          export DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=0 LIBGL_ALWAYS_SOFTWARE=1
+          sleep 2
+          (cd squashfs-root && exec dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/launcher.log" 2>&1 &
+          PID=$!
+          sleep 40
+          kill -0 $PID 2>/dev/null || { echo "::error::el launcher se cerró"; tail -20 "$GITHUB_WORKSPACE/salida/launcher.log"; exit 1; }
+          import -display :99 -window root "$GITHUB_WORKSPACE/salida/captura.png"
+          kill $PID 2>/dev/null || true
+          grep -E "\[linux/webkit\]|EGL|spawn|trap|ERROR \*\*" "$GITHUB_WORKSPACE/salida/launcher.log" | head -6 || true
+          sd=$(convert "$GITHUB_WORKSPACE/salida/captura.png" -colorspace Gray -format "%[fx:standard_deviation]" info:)
+          echo "contraste de la captura: $sd"
+          awk -v s="$sd" 'BEGIN { exit !(s > 0.03) }' || { echo "::error::la ventana está vacía o gris (contraste $sd)"; exit 1; }
+
+      - name: Guardar captura y log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-gpu-forzada
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Ventana vacía con la interfaz corriendo (visto en KDE Wayland con la 0.10.19): WebKit trabaja, el frontend llama a
+  # ui_ready, pero nada llega a la ventana. Se simula anulando el repintado de GTK con una librería precargada. El launcher
+  # tiene que leer sus píxeles (paint_probe.rs), fijar CPU y verse en el arranque siguiente. Necesita la 0.10.21 o posterior.
+  # Se le enseña un fabricante de PC normal porque en máquinas virtuales elige CPU de entrada y no habría nada que probar.
+  linux-ventana-vacia:
+    needs: version
+    name: Linux gráficos (ventana vacía → CPU)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Dependencias
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            xvfb openbox dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 fonts-dejavu-core gcc >/dev/null
+          cat > /tmp/sin_repintado.c <<'C'
+          void gtk_widget_queue_draw(void *w) { (void)w; }
+          void gtk_widget_queue_draw_area(void *w, int x, int y, int a, int b) { (void)w; (void)x; (void)y; (void)a; (void)b; }
+          void gtk_widget_queue_draw_region(void *w, const void *r) { (void)w; (void)r; }
+          C
+          gcc -shared -fPIC -o /tmp/sin_repintado.so /tmp/sin_repintado.c
+          echo "Micro-Star International" > /tmp/vendor
+          sudo mount --bind /tmp/vendor /sys/class/dmi/id/sys_vendor
+
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: art, run-id: "51440372771", github-token: "${{ github.token }}" }
+      - name: Bajar y extraer el AppImage
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          cp "$GITHUB_WORKSPACE/art/a.AppImage" app.AppImage
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: Detecta la ventana vacía y baja a CPU
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1400x820x24 >/dev/null 2>&1 &
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1; sleep 2
+          openbox >/dev/null 2>&1 &
+          sleep 1
+          arranque() { # arranque <etiqueta> <librería precargada o vacío>
+            D="$HOME/.local/share/ethernalclient"; mkdir -p "$D"; : > "$D/debug.log"
+            (cd squashfs-root && LD_PRELOAD="$2" exec setsid dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/$1.log" 2>&1 &
+            P=$!; sleep 25
+            import -display :99 -window root "$GITHUB_WORKSPACE/salida/$1.png"
+            kill -TERM -- -$P 2>/dev/null; sleep 2; kill -KILL -- -$P 2>/dev/null || true
+            cp "$D/debug.log" "$GITHUB_WORKSPACE/salida/$1.debug.log"; cp "$D/graphics.json" "$GITHUB_WORKSPACE/salida/$1.json"
+            grep -E "\[webkit\]|\[graphics\]" "$D/debug.log" || true
+          }
+          falla() { echo "::error::$1"; exit 1; }
+          S="$GITHUB_WORKSPACE/salida"
+          # Los dos parten de un equipo fijado en CPU por una versión antigua: toca reintentar la GPU una vez.
+          nuevo() { export HOME="$(mktemp -d)"; mkdir -p "$HOME/.local/share/ethernalclient"
+            printf '{"pending_boot":false,"failed_gpu_boots":0,"force_cpu":true}' > "$HOME/.local/share/ethernalclient/graphics.json"; }
+          nuevo; arranque sano ""
+          grep -q "la ventana pinta con GPU" "$S/sano.debug.log" || falla "un equipo sano no pasó la comprobación"
+          grep -Eq '"force_cpu":\s*false' "$S/sano.json" || falla "un equipo sano acabó en CPU"
+          grep -Eq '"probation":\s*false' "$S/sano.json" || falla "la prueba de la GPU no se dio por superada"
+          nuevo; arranque vacia /tmp/sin_repintado.so
+          grep -Eq '"force_cpu":\s*true' "$S/vacia.json" || falla "con la ventana vacía no fijó compositing por CPU"
+          arranque despues ""
+          grep -q "compositing por CPU ACTIVADO" "$S/despues.debug.log" || falla "el arranque siguiente no fue por CPU"
+          sd=$(convert "$S/despues.png" -colorspace Gray -format "%[fx:standard_deviation]" info:)
+          awk -v s="$sd" 'BEGIN { exit !(s > 0.03) }' || falla "el arranque por CPU tampoco se ve (contraste $sd)"
+          echo "ventana vacía detectada y resuelta en el arranque siguiente"
+
+      - name: Guardar capturas y logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-ventana-vacia
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
