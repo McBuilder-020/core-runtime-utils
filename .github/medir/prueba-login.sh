@@ -10,5 +10,6 @@ Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2
 (cd /w/squashfs-root && exec ./AppRun) > /s/$N.log 2>&1 & sleep 12
 W=$(xdotool search --name "Ethernal Client" | tail -1); eval $(xdotool getwindowgeometry --shell $W); I=$(command -v magick)
 for p in "640 365" "640 568"; do set -- $p; xdotool mousemove $((X+$1)) $((Y+$2)); sleep 0.5; xdotool click 1; sleep 1; done
-r="AGUANTA 50 s"; for i in $(seq 1 50); do pgrep WebKitWebProces >/dev/null || { r="SE CAE a los $i s"; break; }; case $i in 4|12|20|28|36|44) $I import -window root /s/$N-$i.png 2>/dev/null;; esac; sleep 1; done
-echo "RESULTADO $N modo=$MODO: $r"; echo "  $(ps -eo pcpu,rss,comm | grep WebKitWebP)"; grep -E "gst|GStreamer|NULL|medios|panic" /s/$N.log | head -3; grep -h "graphics\]" $HOME/.local/share/ethernalclient/debug.log | tail -4
+r="AGUANTA 50 s"; for i in $(seq 1 50); do pgrep WebKitWebProces >/dev/null || { r="SE CAE a los $i s"; break; }; case $i in 4|8|12|16|20|24|28|32|36|40|44|48) $I import -window root /s/$N-$i.png 2>/dev/null;; esac; c=$(ps -eo pid,comm | awk "/WebKitWebP/{print \$1;exit}"); u=$(awk "{print \$14+\$15}" /proc/$c/stat 2>/dev/null); echo "$i $((${u:-0}-${v:-0}))" >> /tmp/cpu; v=$u; sleep 1; done
+echo "  CPU por segundo: $(awk "NR>1{printf \"%s \",\$2}" /tmp/cpu)"
+echo "RESULTADO $N modo=$MODO: $r"; echo "  $(ps -eo pcpu,rss,comm | grep WebKitWebP)"; grep -iE "gst|GStreamer|NULL|panic" /s/$N.log | sort | uniq -c | head -8 | cut -c1-200; grep -h "graphics\]" $HOME/.local/share/ethernalclient/debug.log | tail -4
