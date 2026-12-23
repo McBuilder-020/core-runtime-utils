@@ -17,7 +17,10 @@ setInterval(()=>{const q=v.getVideoPlaybackQuality();document.title='t='+Math.ro
 X
 }
 V="muted playsinline autoplay loop"; H="style='width:900px;height:380px;object-fit:cover'"
-for f in $D/*.mp4; do n=$(basename $f .mp4); pag $n "<video id=m src=$n.mp4 $V $H></video>"; done
+VM="muted playsinline autoplay onended='this.currentTime=0;this.play()'"
+ffmpeg -loglevel error -y -i $D/p1080x30.mp4 -c copy $D/final30.mp4 2>/dev/null
+for f in $D/*.mp4; do n=$(basename $f .mp4); pag $n "<video id=m src=$n.mp4 $V $H></video>"; pag man-$n "<video id=m src=$n.mp4 $VM $H></video>"; done
+pag lienzo "<video id=m src=p1080x60.mp4 $VM $H></video><canvas id=c width=64 height=36 style='position:fixed;inset:0;width:100%;height:100%;z-index:-1;filter:brightness(.62)'></canvas><script>const cx=c.getContext('2d');setInterval(()=>cx.drawImage(document.querySelector('#m'),0,0,64,36),125);setInterval(()=>{const d=cx.getImageData(0,0,64,36).data;let k=0;for(let i=0;i<d.length;i+=4)k=(k*31+d[i])>>>0;document.title='lienzo='+k},5000)</script>"
 pag blur "<video id=m src=p1440x60.mp4 $V style='position:fixed;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.62) saturate(1.1) blur(30px);transform:scale(1.08)'></video><video src=p1440x60.mp4 $V style='position:relative;width:900px;height:380px;object-fit:cover'></video>"
 pag blob "<video id=m $V $H></video><script>fetch('login.mp4').then(r=>r.blob()).then(b=>document.querySelector('#m').src=URL.createObjectURL(b))</script>"
 echo "<!doctype html><body><img id=m src=p1440x60.mp4><script>document.title='cargada'</script>" > $D/como-imagen.html
