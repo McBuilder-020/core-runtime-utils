@@ -1243,6 +1243,7 @@ dependencies = [
  "futures-util",
  "gtk",
  "image 0.24.9",
+ "libc",
  "md5",
  "minecraft-msa-auth",
  "oauth2",

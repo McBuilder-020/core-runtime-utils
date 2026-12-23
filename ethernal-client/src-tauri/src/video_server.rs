@@ -476,6 +476,30 @@ pub fn on_web_process_crash() -> bool {
     true
 }
 
+/// WebKit abre `libGLESv2.so.2` para pintar vídeo y para componer con la GPU, y aborta si el sistema no la trae. En ese
+/// caso, y solo en ese, se le da el puente del AppImage (scripts/bundle-gstreamer.sh), que lleva a la libGL del sistema.
+#[cfg(target_os = "linux")]
+fn bridge_gles(dir: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let open = |path: &std::ffi::OsStr| {
+        std::ffi::CString::new(path.as_bytes()).is_ok_and(|p| !unsafe { libc::dlopen(p.as_ptr(), libc::RTLD_LAZY) }.is_null())
+    };
+    if open("libGLESv2.so.2".as_ref()) {
+        return;
+    }
+    // Abierta aquí ya cuenta como cargada para este proceso; el proceso web, que es otro, la busca por la variable.
+    let ok = open(dir.join("libGLESv2.so.2").as_os_str());
+    crate::linux_debug::log(&format!("[video] el sistema no trae libGLESv2; puente a libGL: {}", if ok { "sí" } else { "no" }));
+    if ok {
+        let mut path = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+        if !path.is_empty() {
+            path.push(":");
+        }
+        path.push(dir);
+        std::env::set_var("LD_LIBRARY_PATH", path);
+    }
+}
+
 /// Variables de WebKit y GStreamer. Antes de crear el WebView, que las hereda.
 ///
 /// Las del AppImage se ponen SIEMPRE, aunque ya vengan puestas: el AppRun de Tauri exporta las suyas (y es lo que dejaba
@@ -487,6 +511,10 @@ pub fn prepare_environment() {
     // (MediaPlayerPrivateGStreamer.cpp, configureDownloadBuffer). Nunca 0 bytes: daría siempre 0 %.
     std::env::set_var("WPE_SHELL_MEDIA_DISK_CACHE_SIZE_BYTES", "1");
     std::env::set_var("WPE_SHELL_MEDIA_DISK_CACHE_SIZE_NSEC", "0");
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = appdir() {
+        bridge_gles(&dir.join("usr/lib/gles-bridge"));
+    }
     let Some(appdir) = appdir().filter(|dir| plugins_present(dir)) else { return };
     let dir = plugins_dir(&appdir);
     for var in ["GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_REGISTRY", "GST_PLUGIN_SCANNER"] {

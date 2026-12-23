@@ -64,8 +64,10 @@ rand = "0.8"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Leer los píxeles de la ventana (paint_probe.rs). La misma versión que ya trae Tauri.
 gtk = "0.18"
-# Apagar los medios del WebView (disable_webview_media en lib.rs). Misma versión y feature que Tauri.
+# Medios del WebView (setup_webview_media en lib.rs). Misma versión y feature que Tauri.
 webkit2gtk = { version = "=2.0.1", features = ["v2_40"] }
+# dlopen del puente de libGLESv2 (video_server.rs).
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # Para aplicar DwmSetWindowAttribute (dark title bar + Acrylic backdrop) a la

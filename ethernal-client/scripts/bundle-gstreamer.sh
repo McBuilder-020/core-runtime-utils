@@ -69,6 +69,15 @@ grep -aq "GPL version 2 or later" "$APP"/usr/lib/libavcodec.so.58 && ! grep -aq 
 for f in "$DEST"/*; do patchelf --set-rpath '$ORIGIN/..' "$f"; done
 for f in "$APP"/usr/lib/libav*.so.* "$APP"/usr/lib/libsw*.so.*; do [ -e "$f" ] && patchelf --set-rpath '$ORIGIN' "$f"; done
 
+# Puente para los sistemas sin libGLESv2.so.2: WebKit la exige para pintar un vídeo (y para componer con la GPU) y aborta
+# si no está. Meter la de Ubuntu no vale: tiene que ser de la misma versión que el resto de OpenGL del sistema. Esta
+# librería está vacía y solo depende de libGL.so.1, que Minecraft ya necesita: al pedirle una función, dlsym la encuentra
+# en la del sistema. El launcher la usa únicamente si falta la de verdad (video_server.rs, bridge_gles).
+BRIDGE="$APP/usr/lib/gles-bridge"; mkdir -p "$BRIDGE"
+echo 'const int ethernal_gles_bridge = 1;' | gcc -shared -nostdlib -o "$BRIDGE/libGLESv2.so.2" -x c - \
+  -Wl,-soname,libGLESv2.so.2 -Wl,--no-as-needed -l:libGL.so.1 || fail "no se pudo crear el puente de libGLESv2"
+readelf -d "$BRIDGE/libGLESv2.so.2" | grep -q "NEEDED.*libGL\.so\.1" || fail "el puente de libGLESv2 no depende de libGL.so.1"
+
 DOC="$APP/usr/share/doc/ffmpeg"; mkdir -p "$DOC"
 cp "$FF/COPYING.LGPLv2.1" "$DOC/"
 printf 'FFmpeg %s, LGPL 2.1 o posterior, sin modificar.\nFuente: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz\nsha256: %s\nconfigure: %s\n' \
