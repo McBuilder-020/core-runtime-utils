@@ -74,16 +74,16 @@ jobs:
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
                 curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 \
-                fonts-dejavu-core fontconfig file procps >/dev/null ;;
+                fonts-dejavu-core fontconfig file procps xdotool >/dev/null ;;
             fedora)
               dnf install -y -q curl ca-certificates xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 ImageMagick \
-                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 dejavu-sans-fonts fontconfig file procps-ng findutils >/dev/null ;;
+                mesa-dri-drivers mesa-libGL mesa-libEGL gtk3 dejavu-sans-fonts fontconfig file procps-ng findutils xdotool >/dev/null ;;
             arch)
               pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb dbus imagemagick mesa gtk3 ttf-dejavu \
-                fontconfig file procps-ng >/dev/null ;;
+                fontconfig file procps-ng xdotool >/dev/null ;;
             suse)
               zypper -n -q install curl ca-certificates xorg-x11-server-Xvfb dbus-1 ImageMagick Mesa-dri Mesa-libGL1 \
-                Mesa-libEGL1 libgtk-3-0 dejavu-fonts fontconfig file procps >/dev/null ;;
+                Mesa-libEGL1 libgtk-3-0 dejavu-fonts fontconfig file procps xdotool >/dev/null ;;
           esac
 
       - name: Bajar y extraer el AppImage
@@ -131,10 +131,37 @@ jobs:
           sleep 5
           IM=""; command -v magick >/dev/null && IM=magick
           $IM import -display :99 -window root "$GITHUB_WORKSPACE/salida/captura.png" 2>/dev/null || true
+          # Pantalla de entrada: se elige idioma y se deja pasar el pase de fondos entero (5 imágenes y 2 vídeos, 8 s
+          # cada uno). Los vídeos tienen que MOVERSE: hasta la 0.10.21 el primero tumbaba el WebKitWebProcess, y con los
+          # plugins puestos WebKit aún los dejaba clavados en el primer fotograma. Se compara la parte del fondo una vez
+          # por segundo: una imagen solo cambia en los fundidos (unos 3 s); un vídeo, todo el rato.
+          vivo=yes
+          LOG="$HOME/.local/share/ethernalclient/debug.log"
+          if [ "$ok" = yes ]; then
+            W=$(xdotool search --name "Ethernal Client" | tail -1); eval "$(xdotool getwindowgeometry --shell "$W")"
+            for p in "640 365" "640 568"; do
+              set -- $p; xdotool mousemove $((X + $1)) $((Y + $2)); sleep 0.5; xdotool click 1; sleep 1
+            done
+            mov=""; antes=""; fin=$((SECONDS + 60)); n=0
+            while [ $SECONDS -lt $fin ]; do
+              pgrep WebKitWebProces >/dev/null || { vivo=no; echo "::error::el WebKitWebProcess se cayó en la pantalla de entrada"; break; }
+              ahora=$($IM import -display :99 -window root -crop "300x700+$((X + 5))+$((Y + 5))" -resize 25% ppm:- 2>/dev/null | md5sum || true)
+              [ "$ahora" = "$antes" ] && mov="$mov." || mov="$mov#"; antes=$ahora; n=$((n + 1))
+              case $n in 5|27|30|51|54) $IM import -display :99 -window root "$GITHUB_WORKSPACE/salida/entrada-$n.png" 2>/dev/null || true ;; esac
+              sleep 0.8
+            done
+            echo "movimiento del fondo: $mov"
+            videos=$(echo "$mov" | { grep -oE '#{6,}' || true; } | wc -l)
+            [ "$videos" -ge 2 ] || { vivo=no; echo "::error::los vídeos de la pantalla de entrada no se mueven ($videos de 2)"; }
+            # El launcher recarga la página si el proceso web se cae: sin mirar su registro, la caída pasaría por buena.
+            grep -q "el proceso web ha terminado" "$LOG" && { vivo=no; echo "::error::el WebKitWebProcess se cayó y el launcher lo recargó"; }
+            grep -q "vídeos de la interfaz: apagados" "$LOG" && { vivo=no; echo "::error::el AppImage no lleva los plugins de vídeo"; }
+          fi
           cp "$HOME/.local/share/ethernalclient/debug.log" "$G" "$GITHUB_WORKSPACE/salida/" 2>/dev/null || true
           kill $PID 2>/dev/null || true
           grep -E "spawn|trap|ERROR \*\*|panic" "$GITHUB_WORKSPACE/salida/launcher.log" | head -5 || true
           [ "$ok" = yes ] || { echo "::error::la interfaz no llegó a pintar en 90 s"; exit 1; }
+          [ "$vivo" = yes ] || exit 1
 
       - name: Guardar captura y logs
         if: always()

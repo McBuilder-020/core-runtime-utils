@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { isLowEffects } from '../utils/renderProfile';
+import CoverVideo from './CoverVideo';
+import { isVideoUrl } from '../utils/videoPolicy';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useState, useEffect, useRef, useMemo } from 'react';
@@ -31,8 +32,8 @@ import {
 
 export const globalImageCache = new Map<string, string>();
 const globalImageLoadedCache = new Set<string>();
-// Detecta si el banner de la instancia es un video (mp4) → render <video> en vez de <img>.
-const isVideoUrl = (u?: string): boolean => !!u && (/\.mp4(\?|#|$)/i.test(u) || u.startsWith('data:video'));
+/** Portadas que se precargan como imagen. Los vídeos no: ver isVideoUrl. */
+const hasStillCover = (inst: any): boolean => !!inst.imageUrl?.trim() && !isVideoUrl(inst.imageUrl);
 
 interface InstanceListProps {
   instances: any[];
@@ -119,7 +120,7 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
       return;
     }
 
-    const instancesWithImages = instances.filter(inst => inst.imageUrl && inst.imageUrl.trim());
+    const instancesWithImages = instances.filter(hasStillCover);
     const totalImages = instancesWithImages.length;
 
     if (totalImages === 0) {
@@ -164,7 +165,7 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
 
 
     const loadCachedImages = async () => {
-      const instancesWithImages = instances.filter(inst => inst.imageUrl && inst.imageUrl.trim());
+      const instancesWithImages = instances.filter(hasStillCover);
 
       const cachePromises = instancesWithImages.map(async (inst) => {
         if (cachedImagePathsRef.current.has(inst.id)) {
@@ -220,7 +221,7 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
       let loadedImages = 0;
 
       instances.forEach((inst) => {
-        if (inst.imageUrl && inst.imageUrl.trim()) {
+        if (hasStillCover(inst)) {
           const cachedPath = cachedImagePathsRef.current.get(inst.id) || globalImageCache.get(inst.id);
 
           if (cachedPath && globalImageLoadedCache.has(inst.id)) {
@@ -1115,15 +1116,15 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
                     {inst.imageUrl && inst.imageUrl.trim() ? (
                       <>
                         {isVideoUrl(inst.imageUrl) ? (
-                          <video
+                          <CoverVideo
                             key={`vid-${inst.id}-${inst.imageUrl}`}
                             src={inst.imageUrl.trim()}
                             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                            autoPlay={!isLowEffects()}
-                            loop={!isLowEffects()}
-                            muted
-                            playsInline
-                            preload={isLowEffects() ? 'metadata' : 'auto'}
+                            fallback={
+                              <div className="w-full h-full flex items-center justify-center text-4xl text-white/30 absolute inset-0 bg-white/5">
+                                <Package className="w-12 h-12" />
+                              </div>
+                            }
                           />
                         ) : (
                           <img

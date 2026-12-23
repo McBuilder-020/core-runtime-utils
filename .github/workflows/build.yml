@@ -387,15 +387,25 @@ jobs:
             glib-networking \
             gvfs \
             ca-certificates \
+            nasm \
+            gstreamer1.0-tools \
             gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad
           # glib-networking: WebKitGTK lo necesita para handshake TLS — sin
           #   este módulo GIO, las imágenes HTTPS en el WebView fallan
           #   silenciosas (la UI muestra placeholder/nada).
           # gvfs: provee gio modules adicionales que linuxdeploy-plugin-gtk
           #   bundla junto con glib-networking.
           # ca-certificates: bundle de CAs raíz para el SSL handshake.
-          # gstreamer plugins: por si Ethernal Client embebe video más adelante.
+          # gstreamer plugins y nasm: los vídeos de la interfaz (scripts/bundle-gstreamer.sh).
+
+      - name: FFmpeg mínimo para los vídeos (caché, Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-min
+          key: ffmpeg-min-${{ hashFiles('ethernal-client/scripts/bundle-gstreamer.sh') }}
 
       - name: Instalar dependencias
         working-directory: ethernal-client
@@ -684,6 +694,10 @@ jobs:
           # AppRun de AppImageKit hace chdir a $APPDIR/usr, así que la ruta resuelve a
           # los auxiliares de arriba en cualquier distro. Falla el build si no cuadra.
           python3 "$GITHUB_WORKSPACE/ethernal-client/scripts/patch-appimage-webkit.py" squashfs-root
+
+          # 2.55) Plugins de GStreamer y decodificador H.264: sin ellos cualquier <video>
+          # tumba el WebKitWebProcess. Falla el build si falta algo.
+          bash "$GITHUB_WORKSPACE/ethernal-client/scripts/bundle-gstreamer.sh" squashfs-root "$GITHUB_WORKSPACE/ffmpeg-min"
 
           # 2.6) Bundlear gvfs libs (libgvfscommon.so) que libgvfsdbus.so necesita
           # como dep. Sin esto el log muestra "libgvfscommon.so: no se puede abrir"

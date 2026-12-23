@@ -22,18 +22,6 @@ let reason: string | null = null;
 /** ¿Toca ahorrar? true = el WebView compone por CPU (o el usuario lo forzó). */
 export const isLowEffects = () => lowEffects;
 
-/**
- * ¿Pueden los banners en vídeo de la vista de instancia reproducirse solos?
- *
- * No en efectos reducidos, y tampoco en Linux: ahí el fondo de la instancia es
- * el mismo vídeo a pantalla completa con `blur(30px)`, y WebKitGTK vuelve a
- * desenfocar y recomponer la ventana entera en cada fotograma del vídeo. Medido
- * en KDE Wayland con Radeon integrada: WebProcess al 80 % con el vídeo en
- * marcha, 0 % sin él. Parado se ve su primer fotograma, igual que una imagen.
- */
-export const canAutoplayBannerVideo = () =>
-  !lowEffects && !document.documentElement.classList.contains('linux-webview');
-
 /** Por qué se activó, para poder enseñarlo en ajustes o en soporte. */
 export const lowEffectsReason = () => reason;
 
@@ -43,6 +31,7 @@ export const LOW_EFFECTS_KEY = 'ethernal.lowEffects';
 function apply(value: boolean) {
   lowEffects = value;
   document.documentElement.classList.toggle('low-effects', value);
+  window.dispatchEvent(new Event('ethernal:low-effects')); // los vídeos se paran o arrancan solos (videoPolicy.ts)
 }
 
 /**
@@ -111,16 +100,6 @@ function activateAutoLowEffects(fps: number) {
   reason = `rendimiento bajo medido (${fps.toFixed(1)} fps)`;
   apply(true);
   try { localStorage.setItem(AUTO_LOW_EFFECTS_KEY, String(Date.now())); } catch { /* sin storage */ }
-  // Los banners en vídeo que ya están montados nacieron con autoPlay/loop; la
-  // clase CSS no los para, así que se paran aquí. Solo los mudos (banners):
-  // uno con sonido lo ha puesto el usuario a propósito.
-  document.querySelectorAll('video').forEach((v) => {
-    if (v.muted) {
-      v.loop = false;
-      v.autoplay = false;
-      v.pause();
-    }
-  });
   debugLog(`[render] efectos reducidos ACTIVADOS automáticamente: ${fps.toFixed(1)} fps medidos`);
 }
 

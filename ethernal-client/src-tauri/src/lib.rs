@@ -30,6 +30,7 @@ mod graphics_state;
 mod graphics_report;
 mod boot_probe;
 mod paint_probe;
+mod video_server;
 // use fabric_detector::{ModAnalyzer, ModAnalysisResult}; // Comentado temporalmente hasta que se usen
 mod launch;
 mod capture_metadata;
@@ -2500,8 +2501,7 @@ fn linux_harden_child_env(c: &mut std::process::Command) {
     // Vars que el AppImage/bundle inyecta y que envenenan a cualquier proceso
     // del sistema que las herede (apuntan a las libs/modulos del bundle).
     const POISONED_ENV: &[&str] = &[
-        "LD_LIBRARY_PATH", "LD_PRELOAD", "GIO_MODULE_DIR", "GST_PLUGIN_PATH",
-        "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_SCANNER",
+        "LD_LIBRARY_PATH", "LD_PRELOAD", "GIO_MODULE_DIR",
         "GTK_PATH", "GTK_EXE_PREFIX", "GTK_DATA_PREFIX",
         "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR",
         "GSETTINGS_SCHEMA_DIR", "GI_TYPELIB_PATH",
@@ -2510,6 +2510,12 @@ fn linux_harden_child_env(c: &mut std::process::Command) {
         "APPIMAGE", "APPDIR", "OWD", "ARGV0",
     ];
     for var in POISONED_ENV { c.env_remove(var); }
+    // GStreamer, entero: las ponen el AppRun y `video_server::prepare_environment`.
+    for (var, _) in std::env::vars_os() {
+        if var.to_str().is_some_and(|v| ["GST_", "WEBKIT_GST_", "WPE_SHELL_"].iter().any(|p| v.starts_with(p))) {
+            c.env_remove(&var);
+        }
+    }
     // PATH normalizado: dirs del sistema primero, sin las entradas del AppImage.
     c.env("PATH", linux_sanitized_path());
 }
@@ -3076,7 +3082,8 @@ async fn get_instances(username: Option<String>, role: Option<String>) -> Result
         }
 
         if let Some(ref image_url) = instance.image_url {
-            if !image_url.is_empty() {
+            // Los vídeos no: son decenas de MB y la interfaz los pide aparte (video_server en Linux).
+            if !image_url.is_empty() && !video_server::is_mp4(image_url) {
                 let instance_id = instance.id.clone();
                 let image_url_clone = image_url.clone();
                 tokio::spawn(async move {
@@ -9375,6 +9382,47 @@ fn perform_onetime_cleanup() {
     }
 }
 
+/// Medios (`<video>`) del WebView de Linux, y qué hacer si se cae el proceso web.
+///
+/// Si faltan plugins de GStreamer, montar un `<video>` (aunque no se reproduzca)
+/// hace abortar al WebKitWebProcess: ventana congelada o vacía y un volcado que
+/// satura el disco. Pasaba hasta la 0.10.21, que llevaba GStreamer sin plugins.
+/// Ahora van dentro del AppImage; si aun así faltara alguno, se apagan los medios
+/// y la interfaz enseña su imagen de reserva (`canUseVideo` en videoPolicy.ts).
+///
+/// Cuando el proceso web muere, WebKitGTK deja la ventana vacía para siempre. Se
+/// recarga la página, con un tope para no entrar en bucle si se cae siempre.
+#[cfg(target_os = "linux")]
+fn setup_webview_media(window: &tauri::WebviewWindow) {
+    const MAX_RELOADS: u32 = 2;
+    let result = window.with_webview(|webview| {
+        use webkit2gtk::{SettingsExt, WebProcessTerminationReason, WebViewExt};
+        let view = webview.inner();
+        if let Some(settings) = view.settings() {
+            let media = video_server::media_available();
+            linux_debug::log(&format!("[video] vídeos de la interfaz: {}", if media { "encendidos" } else { "apagados" }));
+            settings.set_enable_media(media);
+        }
+        let reloads = std::cell::Cell::new(0u32);
+        view.connect_web_process_terminated(move |view, reason| {
+            linux_debug::log(&format!("[webview] el proceso web ha terminado: {reason:?}"));
+            if reason == WebProcessTerminationReason::TerminatedByApi || reloads.get() >= MAX_RELOADS {
+                return;
+            }
+            reloads.set(reloads.get() + 1);
+            if video_server::on_web_process_crash() {
+                if let Some(settings) = view.settings() {
+                    settings.set_enable_media(false);
+                }
+            }
+            view.reload();
+        });
+    });
+    if let Err(e) = result {
+        eprintln!("[webview] no se pudieron preparar los medios: {e}");
+    }
+}
+
 /// Heurística para decidir si forzar CPU compositing en webkit2gtk.
 ///
 /// Devuelve true cuando estamos en un entorno donde el GPU compositing falla
@@ -9713,6 +9761,7 @@ pub fn run() {
     // Resultado típico: scroll y tab switch instantáneos como en Win/Mac.
     #[cfg(target_os = "linux")]
     {
+        video_server::prepare_environment();
         if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
@@ -9997,6 +10046,7 @@ pub fn run() {
             get_enabled_resource_packs,
             get_cached_image_path,
             get_cached_image_data,
+            video_server::playable_video_url,
             ensure_java_command,
         ])
         .setup(|app| {
@@ -10004,6 +10054,9 @@ pub fn run() {
             // use window_vibrancy::{apply_blur, apply_acrylic, apply_mica};
             
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                setup_webview_media(&window);
+
                 // #[cfg(target_os = "windows")]
                 // {
                 //     // Desactivar efectos nativos temporalmente para corregir UI en Windows 10
