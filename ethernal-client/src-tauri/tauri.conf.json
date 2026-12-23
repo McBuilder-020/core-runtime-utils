@@ -27,7 +27,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' asset: http://asset.localhost https:; connect-src 'self' https: http: data: blob: ws: wss:; img-src 'self' asset: http://asset.localhost https: http: data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' asset: http://asset.localhost https: data:;"
+      "csp": "default-src 'self' asset: http://asset.localhost https:; connect-src 'self' https: http: data: blob: ws: wss:; media-src 'self' asset: http://asset.localhost https: blob: http://127.0.0.1:*; img-src 'self' asset: http://asset.localhost https: http: data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' asset: http://asset.localhost https: data:;"
     }
   },
   "plugins": {

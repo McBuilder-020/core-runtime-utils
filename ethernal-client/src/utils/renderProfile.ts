@@ -22,19 +22,6 @@ let reason: string | null = null;
 /** ¿Toca ahorrar? true = el WebView compone por CPU (o el usuario lo forzó). */
 export const isLowEffects = () => lowEffects;
 
-/**
- * ¿Se puede montar un `<video>`? En Linux NO, ni siquiera parado.
- *
- * El AppImage lleva dentro GStreamer pero ninguno de sus plugins, y los busca en
- * una ruta que solo existe en Debian/Ubuntu. Al crear cualquier `<video>` (con
- * autoplay o sin él, hasta con preload="none") WebKit no encuentra
- * `autoaudiosink` y aborta: la ventana se queda congelada o vacía y el sistema
- * se pone a guardar un volcado de varios GB. Comprobado en Arch, Fedora y Ubuntu
- * sin plugins. El backend además apaga los medios en el WebView (lib.rs), pero
- * hay que preguntar aquí para enseñar otra cosa en vez de un hueco.
- */
-export const canUseVideo = () => !document.documentElement.classList.contains('linux-webview');
-
 /** Por qué se activó, para poder enseñarlo en ajustes o en soporte. */
 export const lowEffectsReason = () => reason;
 
@@ -44,6 +31,7 @@ export const LOW_EFFECTS_KEY = 'ethernal.lowEffects';
 function apply(value: boolean) {
   lowEffects = value;
   document.documentElement.classList.toggle('low-effects', value);
+  window.dispatchEvent(new Event('ethernal:low-effects')); // los vídeos se paran o arrancan solos (videoPolicy.ts)
 }
 
 /**
@@ -112,16 +100,6 @@ function activateAutoLowEffects(fps: number) {
   reason = `rendimiento bajo medido (${fps.toFixed(1)} fps)`;
   apply(true);
   try { localStorage.setItem(AUTO_LOW_EFFECTS_KEY, String(Date.now())); } catch { /* sin storage */ }
-  // Los banners en vídeo que ya están montados nacieron con autoPlay/loop; la
-  // clase CSS no los para, así que se paran aquí. Solo los mudos (banners):
-  // uno con sonido lo ha puesto el usuario a propósito.
-  document.querySelectorAll('video').forEach((v) => {
-    if (v.muted) {
-      v.loop = false;
-      v.autoplay = false;
-      v.pause();
-    }
-  });
   debugLog(`[render] efectos reducidos ACTIVADOS automáticamente: ${fps.toFixed(1)} fps medidos`);
 }
 

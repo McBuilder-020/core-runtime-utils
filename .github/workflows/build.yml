@@ -362,8 +362,11 @@ jobs:
             glib-networking \
             gvfs \
             ca-certificates \
+            nasm \
+            gstreamer1.0-tools \
             gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad
           # glib-networking: WebKitGTK lo necesita para handshake TLS — sin
           #   este módulo GIO, las imágenes HTTPS en el WebView fallan
           #   silenciosas (la UI muestra placeholder/nada).
@@ -371,6 +374,12 @@ jobs:
           #   bundla junto con glib-networking.
           # ca-certificates: bundle de CAs raíz para el SSL handshake.
           # gstreamer plugins: por si Ethernal Client embebe video más adelante.
+
+      - name: FFmpeg mínimo para los vídeos (caché, Linux)
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-min
+          key: ffmpeg-min-${{ hashFiles('ethernal-client/scripts/bundle-gstreamer.sh') }}
 
       - name: Instalar dependencias
         working-directory: ethernal-client
@@ -660,6 +669,8 @@ jobs:
           # los auxiliares de arriba en cualquier distro. Falla el build si no cuadra.
           python3 "$GITHUB_WORKSPACE/ethernal-client/scripts/patch-appimage-webkit.py" squashfs-root
 
+          bash "$GITHUB_WORKSPACE/ethernal-client/scripts/bundle-gstreamer.sh" squashfs-root "$GITHUB_WORKSPACE/ffmpeg-min"
+
           # 2.6) Bundlear gvfs libs (libgvfscommon.so) que libgvfsdbus.so necesita
           # como dep. Sin esto el log muestra "libgvfscommon.so: no se puede abrir"
           # y libgvfsdbus.so falla al cargar (no es crítico pero ensucia logs).
@@ -779,13 +790,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Probar la pantalla de entrada
-        run: |
-          mkdir -p w s; cp ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage w/a.AppImage; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
-          t() { docker run --rm --privileged --shm-size 1g -e N=$1 -e MODO=$2 -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro $3 bash /m/prueba-login.sh > s/$1.txt 2>&1 & }
-          t fedora-gpu gpu fedora:latest; t fedora-cpu cpu fedora:latest; t debian12-gpu gpu debian:12; wait; cat s/*.txt; sudo chmod -R a+r s
+      - run: mkdir -p w; cp ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage w/a.AppImage; ls -la w
       - uses: actions/upload-artifact@v4
         with: { name: appimage-prueba, path: w/a.AppImage, retention-days: 3, compression-level: 0 }
+
+  probar:
+    needs: build
+    name: login ${{ matrix.n }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { n: arch-gpu, modo: gpu, img: "archlinux:latest" }
+          - { n: arch-cpu, modo: cpu, img: "archlinux:latest" }
+          - { n: fedora-gpu, modo: gpu, img: "fedora:latest" }
+          - { n: debian12-gpu, modo: gpu, img: "debian:12" }
+          - { n: ubuntu24-cpu, modo: cpu, img: "ubuntu:24.04" }
+          - { n: opensuse-gpu, modo: gpu, img: "opensuse/tumbleweed:latest" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: w }
+      - timeout-minutes: 6
+        run: |
+          mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
+          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "login-${{ matrix.variante }}", path: s/, retention-days: 2 }
+        with: { name: "login-${{ matrix.n }}", path: s/, retention-days: 2 }

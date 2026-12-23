@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { isLowEffects, canUseVideo } from '../utils/renderProfile';
+import CoverVideo from './CoverVideo';
+import { isVideoUrl } from '../utils/videoPolicy';
 import { motion, AnimatePresence } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -51,8 +52,6 @@ export default function InstanceCreator({ staffHeaders, onChanged, server, isOpe
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [uploadingImage, setUploadingImage] = useState<boolean>(false);
   const [isDraggingImage, setIsDraggingImage] = useState<boolean>(false);
-  // Detecta si una URL es un video (mp4) para renderizar <video> en vez de <img>.
-  const isVideoUrl = (u?: string): boolean => !!u && (/\.mp4(\?|#|$)/i.test(u) || u.startsWith('data:video'));
   const [modFiles, setModFiles] = useState<FileList | null>(null);
   const [configFiles, setConfigFiles] = useState<FileList | null>(null);
   const [assetFiles, setAssetFiles] = useState<FileList | null>(null);
@@ -1057,16 +1056,12 @@ export default function InstanceCreator({ staffHeaders, onChanged, server, isOpe
                                 <Loader2 className="w-8 h-8 animate-spin" />
                                 <span className="text-sm">{t('instanceCreator.uploadingImage')}</span>
                               </div>
-                            ) : imageUrl && (canUseVideo() || !isVideoUrl(imageUrl)) ? (
+                            ) : imageUrl ? (
                               isVideoUrl(imageUrl) ? (
-                                <video
+                                <CoverVideo
                                   src={imageUrl}
                                   className="w-full h-full object-cover pointer-events-none"
-                                  autoPlay={!isLowEffects()}
-                                  loop={!isLowEffects()}
-                                  muted
-                                  playsInline
-                                  preload={isLowEffects() ? 'metadata' : 'auto'}
+                                  fallback={<Upload className="w-8 h-8 text-white/30" />}
                                 />
                               ) : (
                                 <img

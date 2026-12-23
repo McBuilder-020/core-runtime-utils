@@ -1,6 +1,8 @@
 import ChristmasLights from './ChristmasLights';
 import { motion, AnimatePresence } from 'framer-motion';
-import { isLowEffects, canUseVideo } from '../utils/renderProfile';
+import CoverVideo from './CoverVideo';
+import AmbientVideo from './AmbientVideo';
+import { isVideoUrl } from '../utils/videoPolicy';
 import { useSkinHead } from '../utils/skinHead';
 import { ChevronLeft, ChevronRight, Puzzle, Images, Terminal, Camera, Play, ChevronDown, ChevronUp, Package, FolderOpen, FileText, Grid, List, X, Trash2, Gamepad2, Search, Copy, Save, Download, Loader2, Upload, Activity, Eye, EyeOff, Info } from 'lucide-react';
 import { JavaIcon } from './Settings';
@@ -18,9 +20,6 @@ import { uploadModFile } from '../utils/upload';
 import { useSocket } from '../contexts/SocketContext';
 import { useDiscordRPC } from '../hooks/useDiscordRPC';
 import { confirm } from '@tauri-apps/plugin-dialog';
-
-// Detecta si el banner de la instancia es un video (mp4) → render <video> en vez de <img>.
-const isVideoUrl = (u?: string): boolean => !!u && (/\.mp4(\?|#|$)/i.test(u) || u.startsWith('data:video'));
 
 
 // Icono del apartado "Packs" (resourcepacks) — tres libros/lomos en un estante.
@@ -148,6 +147,7 @@ export default function InstanceView({
   // nuestro proxy /api/skin, que resuelve contra la sessionserver de Mojang.
   const headDataUrl = useSkinHead(user?.uuid || '', user?.gamertag || '', 64);
   const [selectedSection, setSelectedSection] = useState<MenuSection>('settings');
+  const heroVideoRef = useRef<HTMLVideoElement>(null);
   const imageLoadedRef = useRef<{ [key: string]: boolean }>({});
   const cachedImagePathRef = useRef<{ [key: string]: string | null }>({});
   const [imageKey, setImageKey] = useState(() => Date.now());
@@ -418,6 +418,12 @@ export default function InstanceView({
   }, [instance.id, instance.enabledResourcePacks, user?.gamertag, server, staffHeaders, onInstanceChange]);
 
   useEffect(() => {
+    // Una portada en vídeo la carga <CoverVideo>; aquí solo se precargan imágenes.
+    if (isVideoUrl(instance.imageUrl)) {
+      setCachedImagePath(null);
+      setBackgroundImageLoaded(true);
+      return;
+    }
     const convertGiphyUrl = (url: string) => {
       if (url.includes('giphy.com') && url.includes('/gifs/')) {
         const giphyId = url.split('/gifs/')[1]?.split('-')[0] || url.split('/').pop()?.split('?')[0];
@@ -3200,18 +3206,15 @@ export default function InstanceView({
           <div className="flex flex-col gap-4 sm:gap-5 p-4 sm:p-6 pb-24 h-full overflow-y-auto no-scrollbar max-w-7xl mx-auto w-full">
             {/* Hero Image Banner with Play Overlay */}
             <div className="stitch-hero-banner w-full h-72 sm:h-80 lg:h-96 flex-shrink-0 relative">
-              {settingsBackgroundUrl && (canUseVideo() || !isVideoUrl(instance.imageUrl)) && (
+              {settingsBackgroundUrl && (
                 isVideoUrl(instance.imageUrl) ? (
-                  <video
+                  <CoverVideo
                     src={(instance.imageUrl ?? '').trim()}
+                    videoRef={heroVideoRef}
                     className="absolute inset-0 z-0 w-full h-full object-cover"
                     style={{
                       transition: isImageLoadedForSettings ? 'opacity 0.3s ease-in-out' : 'none'
                     }}
-                    autoPlay={!isLowEffects()}
-                    loop={!isLowEffects()}
-                    muted
-                    playsInline
                   />
                 ) : (
                   <img
@@ -3545,7 +3548,7 @@ export default function InstanceView({
       exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
       transition={{ duration: 0.15, ease: "easeOut" }}
     >
-      {backgroundUrl && (canUseVideo() || !isVideoUrl(instance.imageUrl)) && (
+      {backgroundUrl && (
         <div
           key={`bg-${instance.id}-${imageKey}`}
           /* Fondo ambiental propio de esta vista: la portada de la instancia
@@ -3565,30 +3568,18 @@ export default function InstanceView({
             }}
           />
           {isVideoUrl(instance.imageUrl) ? (
-            <video
+            <AmbientVideo
               src={(instance.imageUrl ?? '').trim()}
-              className="absolute inset-0 w-full h-full object-cover"
-              style={{
-                opacity: 1,
-                transition: 'opacity 0.3s ease-out',
-                filter: 'brightness(0.62) saturate(1.1) blur(30px)',
-                transform: 'scale(1.08)',
-              }}
-              autoPlay={!isLowEffects()}
-              loop={!isLowEffects()}
-              muted
-              playsInline
-              preload={isLowEffects() ? 'metadata' : 'auto'}
-              onLoadedData={() => {
-                const imageCacheKey = `${instance.id}-${instance.imageUrl}`;
-                imageLoadedRef.current[imageCacheKey] = true;
+              hero={heroVideoRef}
+              heroMounted={selectedSection === 'settings'}
+              onReady={() => {
+                imageLoadedRef.current[`${instance.id}-${instance.imageUrl}`] = true;
                 requestAnimationFrame(() => {
                   setBackgroundImageLoaded(true);
                 });
               }}
-              onError={() => {
-                const imageCacheKey = `${instance.id}-${instance.imageUrl}`;
-                imageLoadedRef.current[imageCacheKey] = false;
+              onFail={() => {
+                imageLoadedRef.current[`${instance.id}-${instance.imageUrl}`] = false;
                 requestAnimationFrame(() => {
                   setBackgroundImageLoaded(true);
                 });

@@ -25,7 +25,8 @@ import ethernalLogo from "./assets/logoethernal.png";
 import aplaxyHostLogo from "./assets/aplaxyhost-logo.png";
 import { renderRichText } from "./utils/RichText";
 import { useSkinHead } from "./utils/skinHead";
-import { canUseVideo } from "./utils/renderProfile";
+import LoginSlideshow from "./components/LoginSlideshow";
+import { setGameRunning } from "./utils/videoPolicy";
 import Settings from "./components/Settings";
 import InstanceCreator from "./components/InstanceCreator";
 import InstanceList from "./components/InstanceList";
@@ -137,18 +138,6 @@ function App() {
     const [filterMode, setFilterMode] = useState<'all' | 'whitelisted' | 'not-whitelisted'>('all');
     const [_isInitializing, setIsInitializing] = useState(true);
     const [isCheckingUpdates, setIsCheckingUpdates] = useState(true);
-    const slideshowMedia = (Object.values(import.meta.glob("/src/assets/login-slideshow/*.{png,jpg,jpeg,webp,svg,mp4,webm,ogg}", { eager: true, import: 'default' })) as string[])
-        .filter((src) => canUseVideo() || !/\.(mp4|webm|ogg)$/i.test(src));
-    const [currentImageIndex, setCurrentImageIndex] = useState(0);
-
-    useEffect(() => {
-        if (slideshowMedia.length <= 1) return;
-        const interval = setInterval(() => {
-            setCurrentImageIndex((prev) => (prev + 1) % slideshowMedia.length);
-        }, 8000);
-        return () => clearInterval(interval);
-    }, [slideshowMedia.length]);
-
     const [user, setUser] = useState<null | {
         gamertag: string;
         uuid: string;
@@ -203,6 +192,7 @@ function App() {
     const [downloadingInstanceData, setDownloadingInstanceData] = useState<InstanceCard | null>(null);
 
     const [runningInstances, setRunningInstances] = useState<Set<string>>(new Set());
+    useEffect(() => setGameRunning(runningInstances.size > 0), [runningInstances]);
 
     // Estados para el sistema de baneo
     const [isBanned, setIsBanned] = useState(false);
@@ -1093,44 +1083,7 @@ function App() {
                     <div className="flex-[2] lg:flex-[2.5] flex flex-col relative overflow-hidden min-w-[50%]">
                         {/* Background Slideshow */}
                         <div className="absolute inset-0 z-0">
-                            <AnimatePresence mode="wait">
-                                {(() => {
-                                    const currentMedia = slideshowMedia[currentImageIndex];
-                                    if (!currentMedia) return null;
-                                    const isVideo = currentMedia.match(/\.(mp4|webm|ogg)$/i);
-
-                                    return (
-                                        <motion.div
-                                            key={currentImageIndex}
-                                            initial={{ opacity: 0 }}
-                                            animate={{ opacity: 1 }}
-                                            exit={{ opacity: 0 }}
-                                            transition={{ duration: 1.5 }}
-                                            className="absolute inset-0"
-                                        >
-                                            {isVideo ? (
-                                                <video
-                                                    src={currentMedia}
-                                                    className="w-full h-full object-cover"
-                                                    style={{ filter: 'brightness(0.6)' }}
-                                                    autoPlay
-                                                    muted
-                                                    loop
-                                                    playsInline
-                                                />
-                                            ) : (
-                                                <img
-                                                    src={currentMedia}
-                                                    alt=""
-                                                    draggable={false}
-                                                    className="w-full h-full object-cover select-none"
-                                                    style={{ filter: 'brightness(0.6)', imageRendering: 'auto' }}
-                                                />
-                                            )}
-                                        </motion.div>
-                                    );
-                                })()}
-                            </AnimatePresence>
+                            <LoginSlideshow />
                             {/* Overlay para mejorar legibilidad */}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/60" />
                         </div>

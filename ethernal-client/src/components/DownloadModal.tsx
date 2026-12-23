@@ -3,6 +3,8 @@ import { XCircle, X, ArrowLeft, Maximize2 } from 'lucide-react';
 import { useLanguage } from '../hooks/useLanguage';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import CoverVideo from './CoverVideo';
+import { isVideoUrl } from '../utils/videoPolicy';
 
 interface DownloadModalProps {
   isVisible: boolean;
@@ -165,7 +167,11 @@ function MiniDownloadCard({ imageUrl, name, message, status, progress, isAbortin
       className={`glass-panel fixed ${CORNER_CLASS[corner]} z-[100] w-[22rem] p-3 flex flex-col gap-3 antialiased select-none cursor-grab active:cursor-grabbing`}
     >
       <div className="flex items-center gap-3">
-        {imageUrl ? (
+        {isVideoUrl(imageUrl) ? (
+          <div className="w-11 h-11 rounded-lg bg-white/[0.11] flex-shrink-0 overflow-hidden">
+            <CoverVideo src={imageUrl!} className="w-full h-full object-cover" />
+          </div>
+        ) : imageUrl ? (
           <img src={imageUrl} alt="" draggable={false} className="w-11 h-11 rounded-lg object-cover bg-white/[0.11] flex-shrink-0" />
         ) : (
           <div className="w-11 h-11 rounded-lg bg-white/[0.11] flex-shrink-0" />
@@ -471,7 +477,9 @@ export default function DownloadModal({
           {/* Background Image Layer */}
           <div className="absolute inset-0 z-0 overflow-hidden">
             <AnimatePresence mode="wait">
-              {imageUrl ? (
+              {isVideoUrl(imageUrl) ? (
+                <CoverVideo key={imageUrl} src={imageUrl!} className="w-full h-full object-cover" style={{ opacity: 0.55 }} />
+              ) : imageUrl ? (
                 <motion.img
                   key={imageUrl}
                   initial={{ opacity: 0, scale: 1.05 }}

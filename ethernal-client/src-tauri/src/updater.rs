@@ -466,15 +466,7 @@ pub async fn install_update() -> Result<(), String> {
                 // sistema que mueren cargando NUESTRAS libs. Cleanup obligatorio.
                 let mut c = Command::new("xdg-open");
                 c.arg(&update_file);
-                for var in &[
-                    "LD_LIBRARY_PATH","LD_PRELOAD","GIO_MODULE_DIR","GST_PLUGIN_PATH",
-                    "GST_PLUGIN_SYSTEM_PATH","GST_PLUGIN_SYSTEM_PATH_1_0","GST_PLUGIN_SCANNER",
-                    "GTK_PATH","GTK_EXE_PREFIX","GTK_DATA_PREFIX",
-                    "GDK_PIXBUF_MODULE_FILE","GDK_PIXBUF_MODULEDIR",
-                    "WEBKIT_FORCE_SANDBOX","WEBKIT_DISABLE_COMPOSITING_MODE","WEBKIT_EXEC_PATH",
-                    "FONTCONFIG_PATH","FONTCONFIG_FILE","XDG_DATA_DIRS_OVERRIDE",
-                    "APPIMAGE","APPDIR","OWD","ARGV0",
-                ] { c.env_remove(var); }
+                crate::linux_harden_child_env(&mut c);
                 c.stdin(std::process::Stdio::null())
                  .stdout(std::process::Stdio::null())
                  .stderr(std::process::Stdio::null());
@@ -502,7 +494,10 @@ pub async fn install_update() -> Result<(), String> {
 
         if !writable {
             println!("[linux-update] dir {} no escribible → fallback xdg-open", parent_dir.display());
-            return match Command::new("xdg-open").arg(&update_file).spawn() {
+            let mut c = Command::new("xdg-open");
+            c.arg(&update_file);
+            crate::linux_harden_child_env(&mut c);
+            return match c.spawn() {
                 Ok(_) => { std::process::exit(0); }
                 Err(e) => Err(format!("No se pudo abrir el instalador: {}", e)),
             };
