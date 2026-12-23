@@ -2,39 +2,30 @@ name: Pruebas de humo
 on:
   workflow_dispatch:
     inputs:
-      version: { description: "sin uso en esta rama", required: false }
-permissions: { contents: read }
+      version: { description: "run con el instalador", required: false, default: "51430255677" }
+permissions: { contents: read, actions: read }
 jobs:
-  video:
-    name: ${{ matrix.n }}
+  probar:
+    name: login ${{ matrix.n }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { n: lista-gpu, modo: gpu, casos: "real-lista:34" }
-          - { n: lista-cpu, modo: cpu, casos: "real-lista:34" }
-          - { n: vista-gpu, modo: gpu, casos: "real-clasico:30 real-cristal:30" }
-          - { n: vista-cpu, modo: cpu, casos: "real-clasico:30 real-cristal:30" }
+          - { n: arch-gpu, modo: gpu, img: "archlinux:latest" }
+          - { n: arch-cpu, modo: cpu, img: "archlinux:latest" }
+          - { n: fedora-gpu, modo: gpu, img: "fedora:latest" }
+          - { n: debian12-gpu, modo: gpu, img: "debian:12" }
+          - { n: ubuntu24-cpu, modo: cpu, img: "ubuntu:24.04" }
+          - { n: opensuse-gpu, modo: gpu, img: "opensuse/tumbleweed:latest" }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: ff
-        with: { path: ff, key: "ff-${{ hashFiles('.github/medir/hacer-ffmpeg.sh') }}" }
-      - name: Meter el reproductor en el AppImage
-        timeout-minutes: 5
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: w, run-id: "${{ inputs.version }}", github-token: "${{ github.token }}" }
+      - timeout-minutes: 6
         run: |
-          paso() { echo "[$(date +%T)] $*"; }
-          paso apt; for i in 1 2 3; do sudo timeout -k 5 45 apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::Retries=3 && break; done; paso instalar; sudo timeout -k 5 100 env DEBIAN_FRONTEND=noninteractive apt-get install -o Acquire::http::Timeout=15 -o Acquire::Retries=3 -y -qq --no-install-recommends patchelf nasm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer1.0-0 >/dev/null 2>&1
-          paso libav; (cd /tmp && apt-get download -qq gstreamer1.0-libav 2>/dev/null && dpkg -x gstreamer1.0-libav*.deb x && sudo cp x/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so /usr/lib/x86_64-linux-gnu/gstreamer-1.0/)
-          paso ffmpeg; [ -d ff/lib ] || bash .github/medir/hacer-ffmpeg.sh $PWD/ff
-          paso bajar; mkdir -p w s; curl -fsSL --max-time 90 --retry 3 -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
-          paso meter; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff; paso listo
-      - name: Probar
-        timeout-minutes: 6
-        run: |
-          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e CADA=3 -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk ffmpeg >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; bash .github/medir/casos.sh /w/squashfs-root ${{ matrix.modo }} ${{ matrix.casos }}'
-          sudo chmod -R a+r s
+          mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
+          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "${{ matrix.n }}", path: s/, retention-days: 2 }
+        with: { name: "login-${{ matrix.n }}", path: s/, retention-days: 2 }

@@ -796,6 +796,7 @@ jobs:
 
   probar:
     needs: build
+    if: always() && needs.build.result == 'success'
     name: login ${{ matrix.n }}
     runs-on: ubuntu-22.04
     strategy:
