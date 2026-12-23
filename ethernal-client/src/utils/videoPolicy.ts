@@ -64,24 +64,32 @@ export const useMayPlay = () => useSyncExternalStore(subscribe, mayPlay);
 
 /** Vídeos moviéndose a la vez en Linux, donde decodifica la CPU. Los demás enseñan su primer fotograma. */
 const MAX_PLAYING = 3;
-const waiting: symbol[] = [];
+const waiting = new Map<symbol, boolean>();
 
-/** Turno para moverse: por orden de llegada, hasta MAX_PLAYING. Fuera de Linux siempre lo hay. */
-export function usePlaySlot(wanted: boolean): boolean {
+function hasSlot(id: symbol): boolean {
+  const front = waiting.get(id);
+  if (front === undefined) return false;
+  const anyFront = [...waiting.values()].includes(true);
+  if (anyFront && !front) return false;
+  return [...waiting].filter(([, f]) => f === front).findIndex(([other]) => other === id) < MAX_PLAYING;
+}
+
+/**
+ * Turno para moverse: por orden de llegada, hasta MAX_PLAYING. Si hay alguno `front` (en una capa que tapa la
+ * pantalla), los de detrás esperan: nadie los ve. Fuera de Linux siempre hay turno.
+ */
+export function usePlaySlot(wanted: boolean, front: boolean): boolean {
   const [id] = useState(() => Symbol());
-  const granted = useSyncExternalStore(subscribe, () => {
-    const i = waiting.indexOf(id);
-    return i >= 0 && i < MAX_PLAYING;
-  });
+  const granted = useSyncExternalStore(subscribe, () => hasSlot(id));
   useEffect(() => {
     if (!isLinuxWebview || !wanted) return;
-    waiting.push(id);
+    waiting.set(id, front);
     emit();
     return () => {
-      waiting.splice(waiting.indexOf(id), 1);
+      waiting.delete(id);
       emit();
     };
-  }, [id, wanted]);
+  }, [id, wanted, front]);
   return wanted && (!isLinuxWebview || granted);
 }
 

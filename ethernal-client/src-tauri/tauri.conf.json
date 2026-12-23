@@ -76,6 +76,11 @@
     "homepage": "https://ethernalstudios.com",
     "licenseFile": "LICENSE",
     "license": "LicenseRef-Proprietary",
+    "linux": {
+      "deb": {
+        "recommends": ["gstreamer1.0-libav", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad"]
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "10.15"
     },

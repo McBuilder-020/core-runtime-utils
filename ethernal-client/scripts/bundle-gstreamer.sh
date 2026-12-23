@@ -73,6 +73,12 @@ DOC="$APP/usr/share/doc/ffmpeg"; mkdir -p "$DOC"
 cp "$FF/COPYING.LGPLv2.1" "$DOC/"
 printf 'FFmpeg %s, LGPL 2.1 o posterior, sin modificar.\nFuente: https://ffmpeg.org/releases/ffmpeg-%s.tar.xz\nsha256: %s\nconfigure: %s\n' \
   "$VERSION" "$VERSION" "$SHA256" "${OPTIONS[*]}" > "$DOC/README"
+# Licencias de lo copiado de Ubuntu (linuxdeploy hace lo mismo con lo que copia él).
+for pkg in gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer1.0-0 libgstreamer-plugins-bad1.0-0 gstreamer1.0-libav; do
+  src="/usr/share/doc/$pkg/copyright"; [ "$pkg" = gstreamer1.0-libav ] && src="$libav/x$src"
+  mkdir -p "$APP/usr/share/doc/$pkg"
+  cp -L "$src" "$APP/usr/share/doc/$pkg/copyright" || fail "falta la licencia de $pkg"
+done
 
 # Prueba de carga, con las mismas variables que pone el launcher: los plugins se registran y saben abrir un mp4 H.264.
 unset LD_LIBRARY_PATH

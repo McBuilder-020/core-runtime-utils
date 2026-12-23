@@ -21,11 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: appimage-prueba, path: w, run-id: "51430255677", github-token: "${{ github.token }}" }
+        with: { name: appimage-prueba, path: w, run-id: "${{ inputs.version }}", github-token: "${{ github.token }}" }
       - timeout-minutes: 6
         run: |
           mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
-          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -e WPE_SHELL_MEDIA_DISK_CACHE_SIZE_NSEC=0 -e WPE_SHELL_MEDIA_DISK_CACHE_SIZE_BYTES=1 -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
+          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "login-${{ matrix.n }}", path: s/, retention-days: 2 }

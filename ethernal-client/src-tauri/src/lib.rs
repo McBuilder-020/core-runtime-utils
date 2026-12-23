@@ -2512,7 +2512,7 @@ fn linux_harden_child_env(c: &mut std::process::Command) {
     for var in POISONED_ENV { c.env_remove(var); }
     // GStreamer, entero: las ponen el AppRun y `video_server::prepare_environment`.
     for (var, _) in std::env::vars_os() {
-        if var.to_str().is_some_and(|v| v.starts_with("GST_") || v.starts_with("WEBKIT_GST_")) {
+        if var.to_str().is_some_and(|v| ["GST_", "WEBKIT_GST_", "WPE_SHELL_"].iter().any(|p| v.starts_with(p))) {
             c.env_remove(&var);
         }
     }
@@ -9399,7 +9399,9 @@ fn setup_webview_media(window: &tauri::WebviewWindow) {
         use webkit2gtk::{SettingsExt, WebProcessTerminationReason, WebViewExt};
         let view = webview.inner();
         if let Some(settings) = view.settings() {
-            settings.set_enable_media(video_server::media_available());
+            let media = video_server::media_available();
+            linux_debug::log(&format!("[video] vídeos de la interfaz: {}", if media { "encendidos" } else { "apagados" }));
+            settings.set_enable_media(media);
         }
         let reloads = std::cell::Cell::new(0u32);
         view.connect_web_process_terminated(move |view, reason| {

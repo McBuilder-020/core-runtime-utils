@@ -478,7 +478,7 @@ export default function DownloadModal({
           <div className="absolute inset-0 z-0 overflow-hidden">
             <AnimatePresence mode="wait">
               {isVideoUrl(imageUrl) ? (
-                <CoverVideo key={imageUrl} src={imageUrl!} className="w-full h-full object-cover" style={{ opacity: 0.55 }} />
+                <CoverVideo key={imageUrl} front src={imageUrl!} className="w-full h-full object-cover" style={{ opacity: 0.55 }} />
               ) : imageUrl ? (
                 <motion.img
                   key={imageUrl}

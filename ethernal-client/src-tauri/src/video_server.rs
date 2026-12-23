@@ -43,8 +43,9 @@ struct Server {
 }
 
 static SERVER: OnceLock<Option<Arc<Server>>> = OnceLock::new();
-/// ¿Se ha servido algún vídeo en esta ejecución? Si el proceso web se cae después, el vídeo es el sospechoso.
-static SERVED: AtomicBool = AtomicBool::new(false);
+/// ¿Hay medios encendidos y algún vídeo pedido desde la última carga de la página? Se apunta al pedir la URL y no al
+/// servirla: la caída por falta de plugins ocurre al crear el reproductor, antes de la primera petición.
+static SUSPECT: AtomicBool = AtomicBool::new(false);
 
 /// Trozo pedido con `Range`. `None` = el fichero entero; `Err` = petición fuera del fichero (416).
 fn parse_range(header: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
@@ -91,12 +92,13 @@ fn boxes(b: &[u8], from: usize, to: usize) -> Option<Vec<([u8; 4], usize, usize,
     Some(found)
 }
 
-/// Suma `shift` a las posiciones de los trozos de vídeo que caen en `moved`.
-fn shift_offsets(b: &mut [u8], from: usize, to: usize, moved: &std::ops::Range<u64>, shift: u64) -> Option<()> {
+/// Suma `shift` a las posiciones de los trozos de vídeo que caen en `moved`. `depth`: niveles que aún se bajan (de moov a
+/// stco hay cinco); sin tope, un fichero manipulado con miles de cajas anidadas agotaría la pila y cerraría el launcher.
+fn shift_offsets(b: &mut [u8], from: usize, to: usize, moved: &std::ops::Range<u64>, shift: u64, depth: u8) -> Option<()> {
     for (kind, _, body, end) in boxes(b, from, to)? {
         let width = match &kind {
             b"trak" | b"mdia" | b"minf" | b"stbl" => {
-                shift_offsets(b, body, end, moved, shift)?;
+                shift_offsets(b, body, end, moved, shift, depth.checked_sub(1)?)?;
                 continue;
             }
             b"stco" => 4,
@@ -126,9 +128,9 @@ fn shift_offsets(b: &mut [u8], from: usize, to: usize, moved: &std::ops::Range<u
 
 /// El mismo mp4 con el índice (`moov`) delante de los datos, o `None` si ya lo está o no se entiende.
 ///
-/// Muchos programas lo dejan al final. Con GStreamer 1.20 eso obliga a saltar por la conexión al empezar, y según el
-/// fichero el vídeo se queda clavado en las primeras décimas (los de la pantalla de entrada, siempre). La imagen no se
-/// toca: solo cambia el orden de las cajas.
+/// Muchos programas lo dejan al final (los vídeos de la pantalla de entrada, por ejemplo), y entonces WebKit tiene que
+/// saltar por la conexión y pedir el fichero a trozos antes de empezar. La imagen no se toca: solo cambia el orden de
+/// las cajas.
 fn index_first(b: &[u8]) -> Option<Vec<u8>> {
     let top = boxes(b, 0, b.len())?;
     let data = top.iter().find(|(kind, ..)| kind == b"mdat")?.1;
@@ -138,7 +140,7 @@ fn index_first(b: &[u8]) -> Option<Vec<u8>> {
     }
     let mut index = b[start..end].to_vec();
     let size = index.len();
-    shift_offsets(&mut index, body - start, size, &(data as u64..start as u64), size as u64)?;
+    shift_offsets(&mut index, body - start, size, &(data as u64..start as u64), size as u64, 6)?;
     Some([&b[..data], &index, &b[data..start], &b[end..]].concat())
 }
 
@@ -260,7 +262,6 @@ impl Server {
         if sent.is_err() || method == "HEAD" || body == 0 {
             return;
         }
-        SERVED.store(true, Ordering::Relaxed);
         // Un corte aquí es normal: WebKit cierra la conexión cada vez que salta o repite el vídeo.
         let _ = match (source, file) {
             (Source::Memory(bytes), _) => stream.write_all(&bytes[start as usize..=end as usize]),
@@ -300,10 +301,14 @@ fn key_for(url: &str) -> String {
     format!("{:x}.mp4", Sha256::digest(url.as_bytes()))
 }
 
-/// Borra portadas viejas y descargas a medias. Una que siga en uso se vuelve a bajar y ya está.
-fn prune_covers(dir: &Path) {
+/// Borra las portadas que no se usan desde hace tiempo (`playable_video_url` les renueva la fecha) y descargas a medias.
+/// Las registradas en esta ejecución no: puede haber un vídeo leyéndolas.
+fn prune_covers(dir: &Path, in_use: &dyn Fn(&str) -> bool) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
+        if in_use(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
         let old = entry
             .metadata()
             .and_then(|m| m.modified())
@@ -320,7 +325,6 @@ async fn download_cover(url: &str, dest: &Path) -> Result<(), String> {
     use futures_util::StreamExt;
     let dir = dest.parent().ok_or("ruta de caché inválida")?;
     std::fs::create_dir_all(dir).map_err(|e| format!("no se pudo crear la caché de vídeo: {e}"))?;
-    prune_covers(dir);
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
@@ -343,7 +347,12 @@ async fn download_cover(url: &str, dest: &Path) -> Result<(), String> {
             file.write_all(&chunk).map_err(|e| e.to_string())?;
         }
         drop(file);
-        if let Some(fixed) = std::fs::read(&partial).ok().and_then(|bytes| index_first(&bytes)) {
+        let bytes = std::fs::read(&partial).map_err(|e| e.to_string())?;
+        // Una página de mantenimiento con código 200 no puede quedarse en la caché como si fuera la portada.
+        if bytes.get(4..8) != Some(b"ftyp") {
+            return Err("la portada no es un mp4".to_string());
+        }
+        if let Some(fixed) = index_first(&bytes) {
             std::fs::write(&partial, fixed).map_err(|e| e.to_string())?;
         }
         std::fs::rename(&partial, dest).map_err(|e| e.to_string())
@@ -366,6 +375,7 @@ pub async fn playable_video_url(app: tauri::AppHandle, url: String) -> Result<St
         return Err("solo mp4".into());
     }
     let server = server()?;
+    SUSPECT.store(true, Ordering::Relaxed);
     let key = key_for(&url);
     if let Some(ready) = server.url_of(&key) {
         return Ok(ready);
@@ -389,8 +399,14 @@ pub async fn playable_video_url(app: tauri::AppHandle, url: String) -> Result<St
         static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _guard = ONE.lock().await;
         if !dest.exists() {
+            if let Some(dir) = dest.parent() {
+                prune_covers(dir, &|name| server.url_of(name).is_some());
+            }
             download_cover(&url, &dest).await?;
         }
+    }
+    if let Ok(file) = std::fs::File::options().write(true).open(&dest) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
     Ok(server.register(&key, Source::File(dest)))
 }
@@ -445,10 +461,11 @@ pub fn media_available() -> bool {
     crashes() < CRASHES_BEFORE_OFF && appdir().map_or(true, |dir| plugins_present(&dir))
 }
 
-/// El proceso web se ha caído. Devuelve si hay que apagar los medios antes de recargar: siempre que ya hubiera vídeo de
-/// por medio, para que la recarga no repita la caída. En el siguiente arranque se vuelve a probar, hasta el tope.
+/// El proceso web se ha caído. Devuelve si hay que apagar los medios antes de recargar: siempre que hubiera vídeo de por
+/// medio, para que la recarga no repita la caída. En el siguiente arranque se vuelve a probar, hasta el tope. Una segunda
+/// caída con los medios ya apagados no cuenta: demuestra que la causa es otra.
 pub fn on_web_process_crash() -> bool {
-    if !SERVED.load(Ordering::Relaxed) {
+    if !SUSPECT.swap(false, Ordering::Relaxed) {
         return false;
     }
     let total = crashes() + 1;
@@ -459,11 +476,17 @@ pub fn on_web_process_crash() -> bool {
     true
 }
 
-/// Variables de GStreamer para el AppImage. Antes de crear el WebView, que las hereda.
+/// Variables de WebKit y GStreamer. Antes de crear el WebView, que las hereda.
 ///
-/// Se ponen SIEMPRE, aunque ya vengan puestas: el AppRun de Tauri exporta las suyas (y es lo que dejaba a WebKit sin
-/// plugins), y tras una actualización se heredan las del montaje anterior.
+/// Las del AppImage se ponen SIEMPRE, aunque ya vengan puestas: el AppRun de Tauri exporta las suyas (y es lo que dejaba
+/// a WebKit sin plugins), y tras una actualización se heredan las del montaje anterior.
 pub fn prepare_environment() {
+    // Cuánto quiere tener WebKit por delante antes de reproducir: 100 KB o 5 s. Con el fichero ya bajado entero (aquí
+    // llega al instante) calcula mal lo que le queda, cree que tiene un 2 %, pausa «para cargar» y no reanuda nunca: el
+    // vídeo se clava en el primer fotograma. Con el mínimo no pausa. El nombre es de WPE, pero WebKitGTK las lee igual
+    // (MediaPlayerPrivateGStreamer.cpp, configureDownloadBuffer). Nunca 0 bytes: daría siempre 0 %.
+    std::env::set_var("WPE_SHELL_MEDIA_DISK_CACHE_SIZE_BYTES", "1");
+    std::env::set_var("WPE_SHELL_MEDIA_DISK_CACHE_SIZE_NSEC", "0");
     let Some(appdir) = appdir().filter(|dir| plugins_present(dir)) else { return };
     let dir = plugins_dir(&appdir);
     for var in ["GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_REGISTRY", "GST_PLUGIN_SCANNER"] {
@@ -574,6 +597,30 @@ mod tests {
         assert_eq!(seen, 2, "los dos vídeos de la entrada llevan el índice al final");
         assert!(index_first(b"esto no es un mp4, ni de lejos").is_none());
         assert!(index_first(&[]).is_none());
+
+        // Miles de cajas anidadas: se rechaza sin agotar la pila.
+        let mut nested = Vec::new();
+        for _ in 0..20_000u32 {
+            nested = [&(nested.len() as u32 + 8).to_be_bytes()[..], b"trak", &nested].concat();
+        }
+        let moov = [&(nested.len() as u32 + 8).to_be_bytes()[..], b"moov", &nested].concat();
+        assert!(index_first(&[&[0, 0, 0, 8][..], b"mdat", &moov].concat()).is_none());
+    }
+
+    #[test]
+    fn la_poda_respeta_lo_que_se_usa() {
+        let dir = std::env::temp_dir().join(format!("ethernal-prune-{:x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["vieja.mp4", "en-uso.mp4", "nueva.mp4"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let old = std::time::SystemTime::now() - COVER_MAX_AGE - Duration::from_secs(60);
+        for name in ["vieja.mp4", "en-uso.mp4"] {
+            std::fs::File::options().write(true).open(dir.join(name)).unwrap().set_modified(old).unwrap();
+        }
+        prune_covers(&dir, &|name| name == "en-uso.mp4");
+        assert!(!dir.join("vieja.mp4").exists() && dir.join("en-uso.mp4").exists() && dir.join("nueva.mp4").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Con una portada de verdad: PORTADA=https://… cargo test --release --lib portada_real -- --ignored

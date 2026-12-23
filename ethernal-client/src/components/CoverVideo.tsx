@@ -8,28 +8,30 @@ interface Props {
   /** Lo que se ve si el vídeo no se puede reproducir. */
   fallback?: ReactNode;
   videoRef?: RefObject<HTMLVideoElement | null>;
+  /** Está en una capa que tapa el resto: en Linux solo se mueven los que van delante. */
+  front?: boolean;
   onReady?: () => void;
   onFail?: () => void;
 }
 
 /** Fuera de la vista este tiempo, se suelta el decodificador (100-300 MB por vídeo en Linux). */
 const RELEASE_MS = 5000;
-/** Cada cuánto se mira si un vídeo que debería moverse avanza, y cuántas veces se recarga si no. */
-const STALL_CHECK_MS = 4000;
-const MAX_RELOADS = 3;
+/** Cada cuánto se mira si un vídeo que debería moverse avanza, y cuántas veces seguidas se le empuja si no. */
+const STALL_CHECK_MS = 1000;
+const MAX_NUDGES = 10;
 
 /** Vídeo mudo que se repite: portadas y pantalla de entrada. Otra URL es otro vídeo: empieza de cero. */
 export default function CoverVideo(props: Props) {
   return <Player key={props.src} {...props} />;
 }
 
-function Player({ src, className, style, fallback = null, videoRef, onReady, onFail }: Props) {
+function Player({ src, className, style, fallback = null, videoRef, front = false, onReady, onFail }: Props) {
   const own = useRef<HTMLVideoElement>(null);
   const ref = videoRef ?? own;
   const [near, setNear] = useState(!isLinuxWebview);
   const [wanted, setWanted] = useState(!isLinuxWebview);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const playing = usePlaySlot(useMayPlay() && near && status !== 'failed');
+  const playing = usePlaySlot(useMayPlay() && near && status !== 'failed', front);
   const callbacks = useRef({ onReady, onFail });
   callbacks.current = { onReady, onFail };
 
@@ -51,6 +53,7 @@ function Player({ src, className, style, fallback = null, videoRef, onReady, onF
     const v = ref.current;
     if (!v || !wanted) return;
     let gone = false;
+    let loaded = false;
     let tries = 0;
     let timer = 0;
     setStatus('loading');
@@ -64,11 +67,16 @@ function Player({ src, className, style, fallback = null, videoRef, onReady, onF
         if (!gone) failed();
       }
     };
-    const ready = () => { setStatus('ready'); callbacks.current.onReady?.(); };
+    const ready = () => { loaded = true; setStatus('ready'); callbacks.current.onReady?.(); };
     const failed = () => {
-      // Un corte de red se arregla insistiendo; un formato que no se sabe leer, no.
-      const network = !v.error || v.error.code === MediaError.MEDIA_ERR_NETWORK;
-      if (network && tries < 2) { timer = window.setTimeout(load, 2000 * ++tries); return; }
+      // Un corte de red se arregla insistiendo. Si pasa antes de cargar nada, el navegador lo da como «formato no
+      // válido», así que ahí también se insiste; con el vídeo ya cargado, un error de formato es definitivo.
+      const retry = !v.error || v.error.code === MediaError.MEDIA_ERR_NETWORK || !loaded;
+      if (retry && tries < 2) {
+        setStatus('loading'); // para que al volver a cargar se reanude la reproducción
+        timer = window.setTimeout(load, 2000 * ++tries);
+        return;
+      }
       setStatus('failed');
       callbacks.current.onFail?.();
     };
@@ -98,10 +106,13 @@ function Player({ src, className, style, fallback = null, videoRef, onReady, onF
     // vuelve a pedirse entero varias veces por segundo. Volver al principio a mano no falla.
     const again = () => { v.currentTime = 0; play(); };
     v.addEventListener('ended', again);
+    // Red de seguridad: WebKitGTK pausa por dentro «para cargar» y a veces no reanuda, aunque diga que reproduce. Con
+    // pausar y volver a dar al play sigue; con solo play() no se entera.
     let last = -1;
-    let reloads = 0;
+    let nudges = 0;
     const watch = setInterval(() => {
-      if (v.currentTime === last && reloads < MAX_RELOADS) { reloads++; v.load(); play(); }
+      if (v.currentTime !== last) nudges = 0;
+      else if (nudges < MAX_NUDGES) { nudges++; v.pause(); play(); }
       last = v.currentTime;
     }, STALL_CHECK_MS);
     return () => { clearInterval(watch); v.removeEventListener('ended', again); };

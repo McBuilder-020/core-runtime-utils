@@ -1059,6 +1059,7 @@ export default function InstanceCreator({ staffHeaders, onChanged, server, isOpe
                             ) : imageUrl ? (
                               isVideoUrl(imageUrl) ? (
                                 <CoverVideo
+                                  front
                                   src={imageUrl}
                                   className="w-full h-full object-cover pointer-events-none"
                                   fallback={<Upload className="w-8 h-8 text-white/30" />}
