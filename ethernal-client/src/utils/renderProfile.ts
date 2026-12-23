@@ -23,16 +23,17 @@ let reason: string | null = null;
 export const isLowEffects = () => lowEffects;
 
 /**
- * ¿Pueden los banners en vídeo de la vista de instancia reproducirse solos?
+ * ¿Se puede montar un `<video>`? En Linux NO, ni siquiera parado.
  *
- * No en efectos reducidos, y tampoco en Linux: ahí el fondo de la instancia es
- * el mismo vídeo a pantalla completa con `blur(30px)`, y WebKitGTK vuelve a
- * desenfocar y recomponer la ventana entera en cada fotograma del vídeo. Medido
- * en KDE Wayland con Radeon integrada: WebProcess al 80 % con el vídeo en
- * marcha, 0 % sin él. Parado se ve su primer fotograma, igual que una imagen.
+ * El AppImage lleva dentro GStreamer pero ninguno de sus plugins, y los busca en
+ * una ruta que solo existe en Debian/Ubuntu. Al crear cualquier `<video>` (con
+ * autoplay o sin él, hasta con preload="none") WebKit no encuentra
+ * `autoaudiosink` y aborta: la ventana se queda congelada o vacía y el sistema
+ * se pone a guardar un volcado de varios GB. Comprobado en Arch, Fedora y Ubuntu
+ * sin plugins. El backend además apaga los medios en el WebView (lib.rs), pero
+ * hay que preguntar aquí para enseñar otra cosa en vez de un hueco.
  */
-export const canAutoplayBannerVideo = () =>
-  !lowEffects && !document.documentElement.classList.contains('linux-webview');
+export const canUseVideo = () => !document.documentElement.classList.contains('linux-webview');
 
 /** Por qué se activó, para poder enseñarlo en ajustes o en soporte. */
 export const lowEffectsReason = () => reason;

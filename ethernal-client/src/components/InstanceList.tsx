@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { isLowEffects } from '../utils/renderProfile';
+import { isLowEffects, canUseVideo } from '../utils/renderProfile';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useState, useEffect, useRef, useMemo } from 'react';
@@ -1112,7 +1112,7 @@ export default function InstanceList({ instances, staffHeaders, onChanged, serve
                   }}
                 >
                   <div className="h-52 w-full relative overflow-hidden rounded-t-lg bg-[#0e0e10]">
-                    {inst.imageUrl && inst.imageUrl.trim() ? (
+                    {inst.imageUrl && inst.imageUrl.trim() && (canUseVideo() || !isVideoUrl(inst.imageUrl)) ? (
                       <>
                         {isVideoUrl(inst.imageUrl) ? (
                           <video

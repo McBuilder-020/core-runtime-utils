@@ -1,14 +1,10 @@
-name: Build Multiplataforma
+name: Build de prueba Linux
 
 # Cada push a main es una versión (el repo de CI solo recibe snapshots de release). La versión sale de
 # ethernal-client/package.json y el job prepare-release crea el tag vX.Y.Z y su Release. No se dispara por
 # tag a propósito: GitHub solo deja reusar cachés entre ejecuciones si se guardaron en la rama principal,
 # y sin caché cada build recompilaba ~500 crates de Rust y OpenSSL/curl desde cero (~22 min por versión).
 on:
-  push:
-    branches: [main]
-    # Un push que SOLO cambia workflows (p. ej. las pruebas de humo) o la licencia no es una versión: no recompila ni publica.
-    paths-ignore: ['.github/workflows/**', 'LICENSE']
   workflow_dispatch:
 
 env:
@@ -104,32 +100,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
-            target: x86_64-pc-windows-msvc
-            name: Windows (x86_64)
-            artifact-name: ethernal-client-windows-x86_64
-            jdk-os: windows
-            jdk-arch: x64
-            jdk-archive: zip
-          # Intel: cross-compilamos x86_64 en un runner macos-15 (arm64). (macos-14 se retiró el 2026-11-02)
-          # Los runners macos-13 (Intel) son escasos y la build anterior se
-          # quedó "queued" indefinidamente; macos-15 hay de sobra y Rust
-          # cross-compila a x86_64-apple-darwin sin problema (el bundle JS es
-          # arch-independiente y el bundler empaqueta el binario x86_64).
-          - platform: macos-15
-            target: x86_64-apple-darwin
-            name: macOS (Intel)
-            artifact-name: ethernal-client-macos-x86_64
-            jdk-os: mac
-            jdk-arch: x64
-            jdk-archive: tar.gz
-          - platform: macos-15
-            target: aarch64-apple-darwin
-            name: macOS (Apple Silicon)
-            artifact-name: ethernal-client-macos-aarch64
-            jdk-os: mac
-            jdk-arch: aarch64
-            jdk-archive: tar.gz
           # Linux x86_64: ubuntu-22.04 (no -latest) porque webkit2gtk-4.1 sigue
           # estable ahí; ubuntu-24.04 cambió el ABI y rompe Tauri en runtime.
           - platform: ubuntu-22.04
@@ -139,6 +109,15 @@ jobs:
             jdk-os: linux
             jdk-arch: x64
             jdk-archive: tar.gz
+            variante: completo
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            name: Linux (x86_64)
+            artifact-name: ethernal-client-linux-x86_64
+            jdk-os: linux
+            jdk-arch: x64
+            jdk-archive: tar.gz
+            variante: solo-rust
 
     runs-on: ${{ matrix.platform }}
 
@@ -151,6 +130,10 @@ jobs:
     steps:
       - name: Checkout código
         uses: actions/checkout@v4
+
+      - name: Variante con la interfaz sin arreglar
+        if: matrix.variante == 'solo-rust'
+        run: git fetch -q --depth 1 origin main && git checkout FETCH_HEAD -- ethernal-client/src && git diff --cached --stat
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -804,26 +787,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Ejecución MANUAL (workflow_dispatch): los instaladores van a un release BORRADOR `prueba-<commit>` para poder
-      # probar un build sin publicar nada. Un borrador no es «latest», no lo ve el público y no dispara ningún
-      # updater. Se hace así porque la cuota de artifacts de la organización se llena y los
-      # assets de un Release no cuentan para ella. Los 4 jobs convergen al mismo borrador.
-      - name: Instaladores a un release borrador (solo ejecución manual)
-        if: github.event_name == 'workflow_dispatch'
-        continue-on-error: true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: prueba-${{ github.sha }}
-          name: Prueba ${{ github.sha }}
-          body: Build de prueba (ejecución manual). No es una versión publicada.
-          target_commitish: ${{ github.sha }}
-          draft: true
-          prerelease: true
-          files: |
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
-            ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
-          fail_on_unmatched_files: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Probar la pantalla de entrada
+        run: |
+          mkdir -p w s; cp ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage w/a.AppImage; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
+          t() { docker run --rm --privileged --shm-size 1g -e N=$1 -e MODO=$2 -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro $3 bash /m/prueba-login.sh > s/$1.txt 2>&1 & }
+          t arch-gpu gpu archlinux:latest; t arch-cpu cpu archlinux:latest; t fedora-gpu gpu fedora:latest; t ubuntu24-gpu gpu ubuntu:24.04; wait; cat s/*.txt; sudo chmod -R a+r s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "login-${{ matrix.variante }}", path: s/, retention-days: 2 }

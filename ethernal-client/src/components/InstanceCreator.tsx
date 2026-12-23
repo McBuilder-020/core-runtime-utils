@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { isLowEffects } from '../utils/renderProfile';
+import { isLowEffects, canUseVideo } from '../utils/renderProfile';
 import { motion, AnimatePresence } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -1057,7 +1057,7 @@ export default function InstanceCreator({ staffHeaders, onChanged, server, isOpe
                                 <Loader2 className="w-8 h-8 animate-spin" />
                                 <span className="text-sm">{t('instanceCreator.uploadingImage')}</span>
                               </div>
-                            ) : imageUrl ? (
+                            ) : imageUrl && (canUseVideo() || !isVideoUrl(imageUrl)) ? (
                               isVideoUrl(imageUrl) ? (
                                 <video
                                   src={imageUrl}

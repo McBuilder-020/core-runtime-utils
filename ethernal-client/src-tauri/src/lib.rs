@@ -9375,6 +9375,28 @@ fn perform_onetime_cleanup() {
     }
 }
 
+/// Apaga `<video>`/`<audio>` en el WebView de Linux.
+///
+/// El AppImage lleva las librerías de GStreamer pero no sus plugins, y los busca
+/// en `/usr/lib/x86_64-linux-gnu/gstreamer-1.0`, que solo existe en Debian y
+/// Ubuntu. Con los medios encendidos, montar un `<video>` (aunque no se
+/// reproduzca) hace abortar al WebKitWebProcess: ventana congelada o vacía y un
+/// volcado de varios GB que satura el disco. Pasaba en la pantalla de entrada y
+/// en cualquier instancia con portada en vídeo. Con esto WebKit ni lo intenta;
+/// la interfaz enseña otra cosa (`canUseVideo` en renderProfile.ts).
+#[cfg(target_os = "linux")]
+fn disable_webview_media(window: &tauri::WebviewWindow) {
+    let result = window.with_webview(|webview| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = webview.inner().settings() {
+            settings.set_enable_media(false);
+        }
+    });
+    if let Err(e) = result {
+        eprintln!("[webview] no se pudieron apagar los medios: {e}");
+    }
+}
+
 /// Heurística para decidir si forzar CPU compositing en webkit2gtk.
 ///
 /// Devuelve true cuando estamos en un entorno donde el GPU compositing falla
@@ -10004,6 +10026,9 @@ pub fn run() {
             // use window_vibrancy::{apply_blur, apply_acrylic, apply_mica};
             
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                disable_webview_media(&window);
+
                 // #[cfg(target_os = "windows")]
                 // {
                 //     // Desactivar efectos nativos temporalmente para corregir UI en Windows 10

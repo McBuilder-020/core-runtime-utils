@@ -1,6 +1,6 @@
 import ChristmasLights from './ChristmasLights';
 import { motion, AnimatePresence } from 'framer-motion';
-import { isLowEffects, canAutoplayBannerVideo } from '../utils/renderProfile';
+import { isLowEffects, canUseVideo } from '../utils/renderProfile';
 import { useSkinHead } from '../utils/skinHead';
 import { ChevronLeft, ChevronRight, Puzzle, Images, Terminal, Camera, Play, ChevronDown, ChevronUp, Package, FolderOpen, FileText, Grid, List, X, Trash2, Gamepad2, Search, Copy, Save, Download, Loader2, Upload, Activity, Eye, EyeOff, Info } from 'lucide-react';
 import { JavaIcon } from './Settings';
@@ -3200,7 +3200,7 @@ export default function InstanceView({
           <div className="flex flex-col gap-4 sm:gap-5 p-4 sm:p-6 pb-24 h-full overflow-y-auto no-scrollbar max-w-7xl mx-auto w-full">
             {/* Hero Image Banner with Play Overlay */}
             <div className="stitch-hero-banner w-full h-72 sm:h-80 lg:h-96 flex-shrink-0 relative">
-              {settingsBackgroundUrl && (
+              {settingsBackgroundUrl && (canUseVideo() || !isVideoUrl(instance.imageUrl)) && (
                 isVideoUrl(instance.imageUrl) ? (
                   <video
                     src={(instance.imageUrl ?? '').trim()}
@@ -3208,8 +3208,8 @@ export default function InstanceView({
                     style={{
                       transition: isImageLoadedForSettings ? 'opacity 0.3s ease-in-out' : 'none'
                     }}
-                    autoPlay={canAutoplayBannerVideo()}
-                    loop={canAutoplayBannerVideo()}
+                    autoPlay={!isLowEffects()}
+                    loop={!isLowEffects()}
                     muted
                     playsInline
                   />
@@ -3545,7 +3545,7 @@ export default function InstanceView({
       exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
       transition={{ duration: 0.15, ease: "easeOut" }}
     >
-      {backgroundUrl && (
+      {backgroundUrl && (canUseVideo() || !isVideoUrl(instance.imageUrl)) && (
         <div
           key={`bg-${instance.id}-${imageKey}`}
           /* Fondo ambiental propio de esta vista: la portada de la instancia
@@ -3574,8 +3574,8 @@ export default function InstanceView({
                 filter: 'brightness(0.62) saturate(1.1) blur(30px)',
                 transform: 'scale(1.08)',
               }}
-              autoPlay={canAutoplayBannerVideo()}
-              loop={canAutoplayBannerVideo()}
+              autoPlay={!isLowEffects()}
+              loop={!isLowEffects()}
               muted
               playsInline
               preload={isLowEffects() ? 'metadata' : 'auto'}

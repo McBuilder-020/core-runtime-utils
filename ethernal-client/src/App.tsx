@@ -25,6 +25,7 @@ import ethernalLogo from "./assets/logoethernal.png";
 import aplaxyHostLogo from "./assets/aplaxyhost-logo.png";
 import { renderRichText } from "./utils/RichText";
 import { useSkinHead } from "./utils/skinHead";
+import { canUseVideo } from "./utils/renderProfile";
 import Settings from "./components/Settings";
 import InstanceCreator from "./components/InstanceCreator";
 import InstanceList from "./components/InstanceList";
@@ -136,7 +137,8 @@ function App() {
     const [filterMode, setFilterMode] = useState<'all' | 'whitelisted' | 'not-whitelisted'>('all');
     const [_isInitializing, setIsInitializing] = useState(true);
     const [isCheckingUpdates, setIsCheckingUpdates] = useState(true);
-    const slideshowMedia = Object.values(import.meta.glob("/src/assets/login-slideshow/*.{png,jpg,jpeg,webp,svg,mp4,webm,ogg}", { eager: true, import: 'default' })) as string[];
+    const slideshowMedia = (Object.values(import.meta.glob("/src/assets/login-slideshow/*.{png,jpg,jpeg,webp,svg,mp4,webm,ogg}", { eager: true, import: 'default' })) as string[])
+        .filter((src) => canUseVideo() || !/\.(mp4|webm|ogg)$/i.test(src));
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
     useEffect(() => {
