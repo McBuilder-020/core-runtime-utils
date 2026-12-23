@@ -12,19 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: ["0.10.18", "0.10.19", "0.10.21"]
-        modo: [gpu, cpu]
-        escritorio: [kwin]
         include:
           - { v: "0.10.19", modo: gpu, escritorio: xvfb }
+          - { v: "0.10.19", modo: cpu, escritorio: xvfb }
           - { v: "0.10.21", modo: gpu, escritorio: xvfb }
           - { v: "0.10.21", modo: cpu, escritorio: xvfb }
-    container: { image: "archlinux:latest", options: "--cpus 4 --shm-size 1g" }
+          - { v: "0.10.21", modo: gpu, escritorio: kwin }
+          - { v: "0.10.21", modo: cpu, escritorio: kwin }
+    container: { image: "archlinux:latest", options: "--privileged --cpus 4 --shm-size 1g" }
     steps:
       - uses: actions/checkout@v4
       - name: Dependencias
         run: |
-          pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb xorg-xwayland dbus imagemagick mesa gtk3 ttf-dejavu fontconfig file procps-ng gawk xdotool kwin >/dev/null 2>&1
+          pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb xorg-xwayland dbus imagemagick mesa gtk3 ttf-dejavu fontconfig file procps-ng gawk xdotool kwin gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav xclip >/dev/null 2>&1
           pacman -Q kwin xorg-xwayland mesa | tr '\n' ' '; uname -r
       - name: AppImage
         run: |
@@ -35,6 +35,8 @@ jobs:
         shell: bash
         timeout-minutes: 9
         run: |
+          rm -f /.dockerenv; echo "ASUSTeK" > /tmp/vend; mount --bind /tmp/vend /sys/class/dmi/id/sys_vendor && cat /sys/class/dmi/id/sys_vendor
+          setcap -r $(readlink -f /usr/bin/kwin_wayland) 2>/dev/null || true
           mkdir -p salida; export HOME=$(mktemp -d); useradd -m prueba 2>/dev/null || true
           export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
           mkdir falso; printf '#!/bin/bash\necho "$(date +%%T) $0 $* LD=$LD_LIBRARY_PATH" >> "%s"\n' "$PWD/salida/abridor.txt" > falso/xdg-open; chmod +x falso/xdg-open; export PATH=$PWD/falso:$PATH
@@ -49,8 +51,12 @@ jobs:
           bash .github/medir/grabar.sh > salida/grabadora.txt 2>&1 & G=$!
           sleep 8
           (cd squashfs-root && exec ./AppRun) > salida/launcher.log 2>&1 & L=$!
-          sleep 25; magick import -window root salida/c1.png 2>/dev/null || true
-          sleep 125; magick import -window root salida/c2.png 2>/dev/null || true
+          foto() { magick import -window root salida/$1.png 2>/dev/null || true; }
+          sleep 9; foto a-idioma; W=$(xdotool search --name "Ethernal Client" | tail -1); eval $(xdotool getwindowgeometry --shell $W); echo "ventana $X,$Y ${WIDTH}x$HEIGHT"
+          pulsa() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep 0.4; xdotool click 1; }
+          pulsa 640 365; sleep 1; pulsa 640 568; sleep 6; foto b-login
+          echo "login desde $(date +%T)"; sleep 40; foto c-login40
+          pulsa $((WIDTH-188)) 435; echo "pulso entrar $(date +%T)"; sleep 5; foto d-entrar; sleep 40; foto e-final; echo "fin $(date +%T)"
           kill -0 $L 2>/dev/null && echo "launcher vivo" || echo "::warning::launcher cerrado"
           ipcs -m | tail -n +4 | awk '{n++; b+=$5} END{printf "memoria compartida SysV: %d trozos %d MB\n", n, b/1048576}'
           du -sh /tmp /dev/shm 2>/dev/null
@@ -59,7 +65,7 @@ jobs:
           kill -INT $G; sleep 1; kill -TERM $G 2>/dev/null; wait $G; echo "grabadora salio con $?"
           cp $HOME/diagnostico* salida/ ; cp $HOME/.local/share/ethernalclient/{debug.log,graphics.json} salida/ 2>/dev/null || true
           F=$(ls salida/diagnostico*); echo "medidas: $(grep -c '^###' $F)"; echo "== inicio"; head -30 $F
-          echo "== cada 20 s"; awk '/^###/{n++} n%10==0 && n>0' $F | grep -vE '^$|GRAFICA' | cut -c1-330
+          echo "== cada 20 s"; awk '/^###/{n++} n%6==0 && n>0' $F | grep -vE '^$|GRAFICA' | cut -c1-330
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "m-${{ matrix.v }}-${{ matrix.modo }}-${{ matrix.escritorio }}", path: salida/, retention-days: 3 }
