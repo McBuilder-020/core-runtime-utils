@@ -110,14 +110,6 @@ jobs:
             jdk-arch: x64
             jdk-archive: tar.gz
             variante: completo
-          - platform: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            name: Linux (x86_64)
-            artifact-name: ethernal-client-linux-x86_64
-            jdk-os: linux
-            jdk-arch: x64
-            jdk-archive: tar.gz
-            variante: solo-rust
 
     runs-on: ${{ matrix.platform }}
 
@@ -791,7 +783,9 @@ jobs:
         run: |
           mkdir -p w s; cp ethernal-client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage w/a.AppImage; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
           t() { docker run --rm --privileged --shm-size 1g -e N=$1 -e MODO=$2 -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro $3 bash /m/prueba-login.sh > s/$1.txt 2>&1 & }
-          t arch-gpu gpu archlinux:latest; t arch-cpu cpu archlinux:latest; t fedora-gpu gpu fedora:latest; t ubuntu24-gpu gpu ubuntu:24.04; wait; cat s/*.txt; sudo chmod -R a+r s
+          t fedora-gpu gpu fedora:latest; t fedora-cpu cpu fedora:latest; t debian12-gpu gpu debian:12; wait; cat s/*.txt; sudo chmod -R a+r s
+      - uses: actions/upload-artifact@v4
+        with: { name: appimage-prueba, path: w/a.AppImage, retention-days: 3, compression-level: 0 }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "login-${{ matrix.variante }}", path: s/, retention-days: 2 }
