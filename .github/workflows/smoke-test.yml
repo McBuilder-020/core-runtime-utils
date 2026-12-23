@@ -12,26 +12,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: casos-gpu, img: "archlinux:latest", t: casos, modo: gpu }
-          - { n: casos-cpu, img: "archlinux:latest", t: casos, modo: cpu }
+          - { n: tamanos, modo: gpu, casos: "p1440x60:22 p1080x60:22 p1080x30:22" }
+          - { n: pequenos, modo: gpu, casos: "p720x60:22 p720x30:22 blur:22" }
+          - { n: vueltas, modo: gpu, casos: "login:55 blob:55" }
+          - { n: imagen, modo: cpu, casos: "como-imagen:25 p1080x30:22 login:25" }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: ff
+        with: { path: ff, key: "ff-${{ hashFiles('.github/medir/hacer-ffmpeg.sh') }}" }
       - name: Meter el reproductor en el AppImage
-        timeout-minutes: 4
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl libgstreamer1.0-0 >/dev/null 2>&1
-          dpkg -l | awk '/gstreamer1.0-|libwebkit2gtk|libavcodec/{print $2,$3}'
-          mkdir -p w s; curl -fsSL -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
-          du -sm w/squashfs-root; sudo apt-get install -y -qq nasm >/dev/null 2>&1; time bash .github/medir/hacer-ffmpeg.sh $PWD/ff; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff; du -sm w/squashfs-root
+          paso() { echo "[$(date +%T)] $*"; }
+          paso apt; sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::Retries=3; paso instalar; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends patchelf nasm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer1.0-0 >/dev/null 2>&1
+          paso libav; (cd /tmp && apt-get download -qq gstreamer1.0-libav 2>/dev/null && dpkg -x gstreamer1.0-libav*.deb x && sudo cp x/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so /usr/lib/x86_64-linux-gnu/gstreamer-1.0/)
+          paso ffmpeg; [ -d ff/lib ] || bash .github/medir/hacer-ffmpeg.sh $PWD/ff
+          paso bajar; mkdir -p w s; curl -fsSL --max-time 90 --retry 3 -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
+          paso meter; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff; paso listo
       - name: Probar
         timeout-minutes: 6
         run: |
-          D="docker run --rm --privileged --shm-size 1g -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro"
-          if [ ${{ matrix.t }} = login ]; then
-            $D -e N=${{ matrix.n }}-gpu -e MODO=gpu ${{ matrix.img }} bash /repo/.github/medir/prueba-login.sh > s/gpu.txt 2>&1 & $D -e N=${{ matrix.n }}-cpu -e MODO=cpu ${{ matrix.img }} bash /repo/.github/medir/prueba-login.sh > s/cpu.txt 2>&1 & wait; cat s/gpu.txt s/cpu.txt
-          else
-            $D -e N=${{ matrix.n }} ${{ matrix.img }} bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cp -r /repo /r; cd /r; bash .github/medir/casos.sh /w/squashfs-root 9 ${{ matrix.modo }}'
-          fi
+          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; bash .github/medir/casos.sh /w/squashfs-root ${{ matrix.modo }} ${{ matrix.casos }}'
           sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
