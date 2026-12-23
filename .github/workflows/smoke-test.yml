@@ -12,20 +12,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: arch-gpu, modo: gpu, img: "archlinux:latest" }
-          - { n: arch-cpu, modo: cpu, img: "archlinux:latest" }
-          - { n: fedora-gpu, modo: gpu, img: "fedora:latest" }
-          - { n: debian12-gpu, modo: gpu, img: "debian:12" }
-          - { n: ubuntu24-cpu, modo: cpu, img: "ubuntu:24.04" }
-          - { n: opensuse-gpu, modo: gpu, img: "opensuse/tumbleweed:latest" }
+          - { n: lista-gpu, modo: gpu, casos: "real-lista:36 man-login:16 man-login:16" }
+          - { n: lista-cpu, modo: cpu, casos: "real-lista:36 man-login:16 man-login:16" }
+          - { n: vista-gpu, modo: gpu, casos: "real-clasico:30 real-cristal:30" }
+          - { n: vista-cpu, modo: cpu, casos: "real-clasico:30 real-cristal:30" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: appimage-prueba, path: w, run-id: "${{ inputs.version }}", github-token: "${{ github.token }}" }
+        with: { name: appimage-prueba, path: w, run-id: "51436283392", github-token: "${{ github.token }}" }
       - timeout-minutes: 6
         run: |
           mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
-          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
+          docker run --rm --privileged --shm-size 1g -e CADA=3 -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk ffmpeg >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; export GST_PLUGIN_SYSTEM_PATH_1_0=/w/squashfs-root/usr/lib/gstreamer-1.0 GST_PLUGIN_SCANNER_1_0=/w/squashfs-root/usr/lib/gstreamer-1.0/gst-plugin-scanner WEBKIT_GST_DISABLE_GL_SINK=1 WPE_SHELL_MEDIA_DISK_CACHE_SIZE_BYTES=1 WPE_SHELL_MEDIA_DISK_CACHE_SIZE_NSEC=0; bash .github/medir/casos.sh /w/squashfs-root ${{ matrix.modo }} ${{ matrix.casos }}'
+          sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "login-${{ matrix.n }}", path: s/, retention-days: 2 }
+        with: { name: "${{ matrix.n }}", path: s/, retention-days: 2 }
