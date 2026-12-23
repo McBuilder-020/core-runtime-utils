@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: final-a, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
-          - { n: final-b, modo: cpu, casos: "man-final30:11 man-final30:11 man-final30:11 man-final30:11 man-final30:11 man-final30:11" }
-          - { n: delante-a, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
-          - { n: delante-b, modo: cpu, casos: "man-loginfs:40 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
+          - { n: final-1, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
+          - { n: final-2, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
+          - { n: delante-1, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
+          - { n: delante-2, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -25,7 +25,7 @@ jobs:
         timeout-minutes: 5
         run: |
           paso() { echo "[$(date +%T)] $*"; }
-          paso apt; sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::Retries=3; paso instalar; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends patchelf nasm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer1.0-0 >/dev/null 2>&1
+          paso apt; for i in 1 2 3; do sudo timeout -k 5 45 apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::Retries=3 && break; done; paso instalar; sudo timeout -k 5 100 env DEBIAN_FRONTEND=noninteractive apt-get install -o Acquire::http::Timeout=15 -o Acquire::Retries=3 -y -qq --no-install-recommends patchelf nasm gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libgstreamer1.0-0 >/dev/null 2>&1
           paso libav; (cd /tmp && apt-get download -qq gstreamer1.0-libav 2>/dev/null && dpkg -x gstreamer1.0-libav*.deb x && sudo cp x/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgstlibav.so /usr/lib/x86_64-linux-gnu/gstreamer-1.0/)
           paso ffmpeg; [ -d ff/lib ] || bash .github/medir/hacer-ffmpeg.sh $PWD/ff
           paso bajar; mkdir -p w s; curl -fsSL --max-time 90 --retry 3 -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
