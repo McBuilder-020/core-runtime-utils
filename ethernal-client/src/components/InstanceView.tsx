@@ -1,6 +1,6 @@
 import ChristmasLights from './ChristmasLights';
 import { motion, AnimatePresence } from 'framer-motion';
-import { isLowEffects } from '../utils/renderProfile';
+import { isLowEffects, canAutoplayBannerVideo } from '../utils/renderProfile';
 import { useSkinHead } from '../utils/skinHead';
 import { ChevronLeft, ChevronRight, Puzzle, Images, Terminal, Camera, Play, ChevronDown, ChevronUp, Package, FolderOpen, FileText, Grid, List, X, Trash2, Gamepad2, Search, Copy, Save, Download, Loader2, Upload, Activity, Eye, EyeOff, Info } from 'lucide-react';
 import { JavaIcon } from './Settings';
@@ -1455,52 +1455,86 @@ export default function InstanceView({
       loadScreenshots();
     } else {
       setScreenshots([]);
+      screenshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      screenshotUrlsRef.current = new Map();
       setScreenshotUrls(new Map());
     }
   }, [selectedSection, instance.id, screenshotSortBy, screenshotSortOrder]);
 
+  // Copia de las URLs vigentes, para el efecto de carga y para liberarlas.
+  const screenshotUrlsRef = useRef<Map<string, string>>(new Map());
+
+  // Carga las capturas en paralelo (de SCREENSHOT_CONCURRENCY en
+  // SCREENSHOT_CONCURRENCY) y enseña cada una en cuanto llega, en vez de esperar
+  // a tenerlas todas. Las URLs blob se reutilizan si la captura ya estaba
+  // cargada (p. ej. al cambiar el orden) y solo se liberan cuando dejan de
+  // usarse o al salir de la sección.
   useEffect(() => {
-    if (screenshots.length > 0) {
-      const loadScreenshotData = async () => {
-        try {
-          const { invoke } = await import('@tauri-apps/api/core');
-          const urlMap = new Map<string, string>();
-          for (const screenshot of screenshots) {
-            try {
-              const imageData = await invoke<number[]>('get_screenshot_data', {
-                instanceId: instance.id,
-                filename: screenshot.filename
-              });
+    if (screenshots.length === 0) return;
+    let cancelled = false;
+    const SCREENSHOT_CONCURRENCY = 4;
+    const wanted = new Set(screenshots.map((s) => s.filename));
 
-              const uint8Array = new Uint8Array(imageData);
-              const fileExtension = screenshot.filename.toLowerCase().split('.').pop() || 'png';
-              const mimeType = fileExtension === 'jpg' || fileExtension === 'jpeg' ? 'image/jpeg' : 'image/png';
-              const blob = new Blob([uint8Array], { type: mimeType });
-              const url = URL.createObjectURL(blob);
-
-              urlMap.set(screenshot.filename, url);
-            } catch (error) {
-              console.error(`Error cargando screenshot ${screenshot.filename}:`, error);
-            }
-          }
-
-          setScreenshotUrls(urlMap);
-        } catch (error) {
-          console.error('Error cargando datos de screenshots:', error);
+    // Soltar las que ya no están en la lista (borradas o renombradas).
+    // Al borrar o renombrar NO hay que vaciar screenshotUrls a mano: el ref aún
+    // tendría las URLs viejas, no se pediría nada y la galería quedaría en gris.
+    setScreenshotUrls((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      next.forEach((url, name) => {
+        if (!wanted.has(name)) {
+          URL.revokeObjectURL(url);
+          next.delete(name);
+          changed = true;
         }
-      };
+      });
+      return changed ? next : prev;
+    });
 
-      loadScreenshotData();
-    }
+    const pending = screenshots.filter((s) => !screenshotUrlsRef.current.has(s.filename));
+    let cursor = 0;
+    const worker = async () => {
+      const { invoke } = await import('@tauri-apps/api/core');
+      while (!cancelled && cursor < pending.length) {
+        const screenshot = pending[cursor++];
+        try {
+          // Respuesta binaria: llega como ArrayBuffer, sin pasar por JSON. Pero si
+          // el WebView bloquea el protocolo ipc: (en Linux y macOS la CSP no lo
+          // permite), Tauri cae a postMessage y llega como number[]: un Blob hecho
+          // con esa lista guarda el texto "137,80,78…" y la imagen sale rota.
+          // Uint8Array acepta las dos formas.
+          const imageData = new Uint8Array(await invoke<ArrayBuffer | number[]>('get_screenshot_data', {
+            instanceId: instance.id,
+            filename: screenshot.filename
+          }));
+          if (cancelled) return;
+          const fileExtension = screenshot.filename.toLowerCase().split('.').pop() || 'png';
+          const mimeType = fileExtension === 'jpg' || fileExtension === 'jpeg' ? 'image/jpeg' : 'image/png';
+          const url = URL.createObjectURL(new Blob([imageData], { type: mimeType }));
+          setScreenshotUrls((prev) => {
+            const next = new Map(prev);
+            const old = next.get(screenshot.filename);
+            if (old) URL.revokeObjectURL(old);
+            next.set(screenshot.filename, url);
+            return next;
+          });
+        } catch (error) {
+          console.error(`Error cargando screenshot ${screenshot.filename}:`, error);
+        }
+      }
+    };
+    for (let i = 0; i < SCREENSHOT_CONCURRENCY; i++) worker();
+
+    return () => { cancelled = true; };
   }, [screenshots, instance.id]);
 
+  // Libera todas las URLs blob al desmontar.
   useEffect(() => {
-    return () => {
-      screenshotUrls.forEach(url => {
-        URL.revokeObjectURL(url);
-      });
-    };
+    screenshotUrlsRef.current = screenshotUrls;
   }, [screenshotUrls]);
+  useEffect(() => () => {
+    screenshotUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
   useEffect(() => {
     if (selectedSection === 'console' && consoleEndRef.current && shouldAutoScroll) {
@@ -1778,10 +1812,12 @@ export default function InstanceView({
   const saveScreenshotToFile = async (filename: string, instanceId: string) => {
     try {
       const { save } = await import('@tauri-apps/plugin-dialog');
-      const imageData = await invoke<number[]>('get_screenshot_data', {
+      const buffer = await invoke<ArrayBuffer | number[]>('get_screenshot_data', {
         instanceId: instanceId,
         filename: filename
       });
+      // write_temp_file recibe Vec<u8> por JSON: necesita una lista de números.
+      const imageData = Array.from(new Uint8Array(buffer));
 
       const selectedPath = await save({
         title: t('instancePage.saveScreenshot') || 'Guardar screenshot',
@@ -3172,8 +3208,8 @@ export default function InstanceView({
                     style={{
                       transition: isImageLoadedForSettings ? 'opacity 0.3s ease-in-out' : 'none'
                     }}
-                    autoPlay={!isLowEffects()}
-                    loop={!isLowEffects()}
+                    autoPlay={canAutoplayBannerVideo()}
+                    loop={canAutoplayBannerVideo()}
                     muted
                     playsInline
                   />
@@ -3538,8 +3574,8 @@ export default function InstanceView({
                 filter: 'brightness(0.62) saturate(1.1) blur(30px)',
                 transform: 'scale(1.08)',
               }}
-              autoPlay={!isLowEffects()}
-              loop={!isLowEffects()}
+              autoPlay={canAutoplayBannerVideo()}
+              loop={canAutoplayBannerVideo()}
               muted
               playsInline
               preload={isLowEffects() ? 'metadata' : 'auto'}
@@ -3885,7 +3921,6 @@ export default function InstanceView({
                             setScreenshotToRename(null);
                             setNewScreenshotName('');
                             setSelectedScreenshots(new Set());
-                            setScreenshotUrls(new Map());
                             addNotification({ title: t('instancePage.screenshotRenamed'), type: 'success' });
                           } catch (error) {
                             console.error('Error renombrando screenshot:', error);
@@ -3937,7 +3972,6 @@ export default function InstanceView({
                         setScreenshotToRename(null);
                         setNewScreenshotName('');
                         setSelectedScreenshots(new Set());
-                        setScreenshotUrls(new Map());
                         addNotification({ title: t('instancePage.screenshotRenamed'), type: 'success' });
                       } catch (error) {
                         console.error('Error renombrando screenshot:', error);
@@ -3998,7 +4032,6 @@ export default function InstanceView({
                       const updatedScreenshots = await invoke<Array<{ filename: string; modified: string }>>('get_instance_screenshots', { instanceId: instance.id });
                       setScreenshots(updatedScreenshots);
                       setSelectedScreenshots(new Set());
-                      setScreenshotUrls(new Map());
                       setShowDeleteConfirm(false);
                       addNotification({ title: t('instancePage.screenshotsDeleted'), type: 'success' });
                     } catch (error) {

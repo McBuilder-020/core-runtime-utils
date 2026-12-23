@@ -1193,7 +1193,8 @@ html.theme-solid [data-menu-id]      { background: #16161a !important; }
    basta su desenfoque, pero al apagarlo se quedan en un 7,5% de blanco y se
    lee la interfaz a través de ellas. Sobre la página van opacas, igual que los
    modales y los desplegables. */
-html.theme-solid .overlay-surface {
+html.theme-solid .overlay-surface,
+html.low-effects .overlay-surface {
   background-color: #16161a !important;
 }
 
@@ -1397,4 +1398,10 @@ html.halloween-theme ::-webkit-scrollbar-thumb:hover {
   left: 0;
   pointer-events: none;
 }
+
+/* Linux/WebKitGTK: las animaciones continuas recomponen la ventana entera en
+   cada fotograma y dejan el launcher a tirones (ver renderProfile.ts). */
+html.linux-webview .halloween-ember-particle,
+html.linux-webview .halloween-bat-flight { display: none; }
+html.linux-webview .animate-pumpkin-flicker { animation: none; }
 

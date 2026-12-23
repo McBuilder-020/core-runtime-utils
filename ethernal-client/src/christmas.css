@@ -70,6 +70,13 @@ html.christmas-theme .christmas-panel-lights {
   50% { opacity: 1; }
 }
 html.low-effects .christmas-bulb { animation: none; filter: none; }
+/* Los copos ya montados no los quita el JSX si el vigilante baja los efectos en caliente. */
+html.low-effects .christmas-snowflake { display: none; }
+/* Linux/WebKitGTK: cada copo y cada parpadeo recompone la ventana entera en cada
+   fotograma (medido: 99 % de CPU con ellos, 0-1 % sin ellos). Las bombillas se
+   quedan encendidas, quietas. Ver renderProfile.ts. */
+html.linux-webview .christmas-snowflake { display: none; }
+html.linux-webview .christmas-bulb { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .christmas-snowflake { display: none; }
   .christmas-bulb { animation: none; }

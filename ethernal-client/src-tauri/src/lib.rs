@@ -2746,8 +2746,13 @@ async fn get_instance_screenshots(instance_id: &str) -> Result<Vec<ScreenshotInf
     Ok(screenshots)
 }
 
+/// Devuelve los bytes crudos de la captura como respuesta binaria del IPC (en
+/// JS llega un ArrayBuffer). Antes devolvía `Vec<u8>`, que Tauri serializa a
+/// JSON como lista de números: una PNG de 1,8 MB se convertía en ~7 MB de texto
+/// que el WebView tenía que parsear, y con veinte capturas la galería tardaba
+/// decenas de segundos en aparecer.
 #[tauri::command]
-async fn get_screenshot_data(instance_id: &str, filename: &str) -> Result<Vec<u8>, String> {
+async fn get_screenshot_data(instance_id: &str, filename: &str) -> Result<tauri::ipc::Response, String> {
     assert_safe_component(instance_id)?; assert_safe_component(filename)?; // G-4
     let mut screenshot_path = get_instances_dir();
     screenshot_path.push(instance_id);
@@ -2759,6 +2764,7 @@ async fn get_screenshot_data(instance_id: &str, filename: &str) -> Result<Vec<u8
     }
     
     std::fs::read(&screenshot_path)
+        .map(tauri::ipc::Response::new)
         .map_err(|e| format!("Error leyendo screenshot: {}", e))
 }
 

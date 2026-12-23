@@ -1228,7 +1228,7 @@ checksum = "dea2df4cf52843e0452895c455a1a2cfbb842a1e7329671acf418fdc53ed4c59"
 
 [[package]]
 name = "ethernal-client"
-version = "0.10.19"
+version = "0.10.20"
 dependencies = [
  "aes-gcm",
  "arboard",
