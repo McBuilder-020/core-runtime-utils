@@ -70,6 +70,78 @@ fn parse_range(header: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()>
     Ok(Some((start, end)))
 }
 
+/// Cajas de un mp4 entre `from` y `to`: tipo, inicio, inicio del contenido y final. `None` si no cuadran.
+fn boxes(b: &[u8], from: usize, to: usize) -> Option<Vec<([u8; 4], usize, usize, usize)>> {
+    let mut found = Vec::new();
+    let mut at = from;
+    while at < to {
+        let kind: [u8; 4] = b.get(at + 4..at + 8)?.try_into().ok()?;
+        let (header, size) = match u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) {
+            0 => (8, to - at),
+            1 => (16, usize::try_from(u64::from_be_bytes(b.get(at + 8..at + 16)?.try_into().ok()?)).ok()?),
+            n => (8, n as usize),
+        };
+        let end = at.checked_add(size)?;
+        if size < header || end > to {
+            return None;
+        }
+        found.push((kind, at, at + header, end));
+        at = end;
+    }
+    Some(found)
+}
+
+/// Suma `shift` a las posiciones de los trozos de vídeo que caen en `moved`.
+fn shift_offsets(b: &mut [u8], from: usize, to: usize, moved: &std::ops::Range<u64>, shift: u64) -> Option<()> {
+    for (kind, _, body, end) in boxes(b, from, to)? {
+        let width = match &kind {
+            b"trak" | b"mdia" | b"minf" | b"stbl" => {
+                shift_offsets(b, body, end, moved, shift)?;
+                continue;
+            }
+            b"stco" => 4,
+            b"co64" => 8,
+            _ => continue,
+        };
+        let count = u32::from_be_bytes(b.get(body + 4..body + 8)?.try_into().ok()?) as usize;
+        let table = b.get_mut(body + 8..end)?;
+        if table.len() / width < count {
+            return None;
+        }
+        for entry in table.chunks_exact_mut(width).take(count) {
+            let value = entry.iter().fold(0u64, |v, byte| v << 8 | u64::from(*byte));
+            if !moved.contains(&value) {
+                continue;
+            }
+            let value = value + shift;
+            if width == 4 {
+                entry.copy_from_slice(&u32::try_from(value).ok()?.to_be_bytes());
+            } else {
+                entry.copy_from_slice(&value.to_be_bytes());
+            }
+        }
+    }
+    Some(())
+}
+
+/// El mismo mp4 con el índice (`moov`) delante de los datos, o `None` si ya lo está o no se entiende.
+///
+/// Muchos programas lo dejan al final. Con GStreamer 1.20 eso obliga a saltar por la conexión al empezar, y según el
+/// fichero el vídeo se queda clavado en las primeras décimas (los de la pantalla de entrada, siempre). La imagen no se
+/// toca: solo cambia el orden de las cajas.
+fn index_first(b: &[u8]) -> Option<Vec<u8>> {
+    let top = boxes(b, 0, b.len())?;
+    let data = top.iter().find(|(kind, ..)| kind == b"mdat")?.1;
+    let &(_, start, body, end) = top.iter().find(|(kind, ..)| kind == b"moov")?;
+    if start < data {
+        return None;
+    }
+    let mut index = b[start..end].to_vec();
+    let size = index.len();
+    shift_offsets(&mut index, body - start, size, &(data as u64..start as u64), size as u64)?;
+    Some([&b[..data], &index, &b[data..start], &b[end..]].concat())
+}
+
 fn read_head(stream: &mut TcpStream) -> Option<String> {
     let mut head = Vec::with_capacity(1024);
     let mut buf = [0u8; 1024];
@@ -271,6 +343,9 @@ async fn download_cover(url: &str, dest: &Path) -> Result<(), String> {
             file.write_all(&chunk).map_err(|e| e.to_string())?;
         }
         drop(file);
+        if let Some(fixed) = std::fs::read(&partial).ok().and_then(|bytes| index_first(&bytes)) {
+            std::fs::write(&partial, fixed).map_err(|e| e.to_string())?;
+        }
         std::fs::rename(&partial, dest).map_err(|e| e.to_string())
     }
     .await;
@@ -302,7 +377,8 @@ pub async fn playable_video_url(app: tauri::AppHandle, url: String) -> Result<St
             .get(path.to_string())
             .or_else(|| urlencoding::decode(path).ok().and_then(|plain| resolver.get(plain.into_owned())))
             .ok_or("vídeo empaquetado no encontrado")?;
-        return Ok(server.register(&key, Source::Memory(Arc::new(asset.bytes))));
+        let bytes = index_first(&asset.bytes).unwrap_or(asset.bytes);
+        return Ok(server.register(&key, Source::Memory(Arc::new(bytes))));
     }
     if !url.to_ascii_lowercase().starts_with("https://") {
         return Err("origen de vídeo no permitido".into());
@@ -462,6 +538,42 @@ mod tests {
         assert!(server.url_of("a.mp4").is_some());
         assert!(server.url_of("b.mp4").is_none(), "si se borró de la caché hay que volver a bajarla");
         assert!(ask(&disk, "").0.starts_with("HTTP/1.1 404"));
+    }
+
+    /// Posiciones de los trozos de vídeo, tal como las lee un reproductor.
+    fn chunk_offsets(b: &[u8], from: usize, to: usize) -> Vec<usize> {
+        let mut found = Vec::new();
+        for (kind, _, body, end) in boxes(b, from, to).unwrap() {
+            match &kind {
+                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => found.extend(chunk_offsets(b, body, end)),
+                b"stco" => found.extend(b[body + 8..end].chunks_exact(4).map(|c| u32::from_be_bytes(c.try_into().unwrap()) as usize)),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn el_indice_pasa_delante_sin_tocar_el_video() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/assets/login-slideshow");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap().flatten().filter(|e| is_mp4(&e.file_name().to_string_lossy())) {
+            let old = std::fs::read(entry.path()).unwrap();
+            let Some(new) = index_first(&old) else { continue };
+            seen += 1;
+            assert_eq!(new.len(), old.len());
+            let order: Vec<_> = boxes(&new, 0, new.len()).unwrap().iter().map(|(kind, ..)| *kind).collect();
+            assert!(order.iter().position(|k| k == b"moov") < order.iter().position(|k| k == b"mdat"));
+            let (before, after) = (chunk_offsets(&old, 0, old.len()), chunk_offsets(&new, 0, new.len()));
+            assert!(!before.is_empty() && before.len() == after.len());
+            for (a, b) in before.iter().zip(&after) {
+                assert_eq!(old[*a..a + 64], new[*b..b + 64], "cada trozo sigue apuntando a los mismos datos");
+            }
+            assert!(index_first(&new).is_none(), "ya delante, no se vuelve a tocar");
+        }
+        assert_eq!(seen, 2, "los dos vídeos de la entrada llevan el índice al final");
+        assert!(index_first(b"esto no es un mp4, ni de lejos").is_none());
+        assert!(index_first(&[]).is_none());
     }
 
     /// Con una portada de verdad: PORTADA=https://… cargo test --release --lib portada_real -- --ignored
