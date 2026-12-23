@@ -415,7 +415,8 @@ jobs:
           echo "[JDK] Bajando desde $URL"
           if [ "${{ matrix.jdk-archive }}" = "zip" ]; then
             curl -fL --retry 3 --retry-delay 5 -o jdk.zip "$URL"
-            unzip -q jdk.zip
+            # tar.exe de Windows (bsdtar) abre ZIP; el runner ya no trae unzip (runner-images#15504).
+            "$SYSTEMROOT/System32/tar.exe" -xf jdk.zip
             rm jdk.zip
           else
             curl -fL --retry 3 --retry-delay 5 -o jdk.tar.gz "$URL"
@@ -458,7 +459,7 @@ jobs:
           echo "[JDK25] Bajando desde $URL"
           if [ "${{ matrix.jdk-archive }}" = "zip" ]; then
             curl -fL --retry 3 --retry-delay 5 -o jdk25.zip "$URL"
-            unzip -q jdk25.zip
+            "$SYSTEMROOT/System32/tar.exe" -xf jdk25.zip
             rm jdk25.zip
           else
             curl -fL --retry 3 --retry-delay 5 -o jdk25.tar.gz "$URL"
