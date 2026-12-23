@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: final-1, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
-          - { n: final-2, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
-          - { n: delante-1, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
-          - { n: delante-2, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
+          - { n: lista-gpu, modo: gpu, casos: "real-lista:34" }
+          - { n: lista-cpu, modo: cpu, casos: "real-lista:34" }
+          - { n: vista-gpu, modo: gpu, casos: "real-clasico:30 real-cristal:30" }
+          - { n: vista-cpu, modo: cpu, casos: "real-clasico:30 real-cristal:30" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
