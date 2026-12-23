@@ -154,7 +154,7 @@ jobs:
   #   cierre-rapido: el anterior se cerró a los 2 s (probar el launcher, abrirlo por error). NO es un fallo gráfico:
   #                no debe sumar ni fijar CPU (antes dos cierres rápidos dejaban un equipo en CPU para siempre).
   #   reintento-gpu: equipo fijado en CPU hace mucho (o con un estado de una versión sin fecha): el launcher debe
-  #                volver a probar la GPU una vez y, si pinta, quitar el modo CPU.
+  #                volver a probar la GPU una vez y quitar el modo CPU.
   linux-graficos:
     needs: version
     name: Linux gráficos (${{ matrix.name }})
@@ -260,8 +260,8 @@ jobs:
           if [ "${{ matrix.scenario }}" = reintento-gpu ]; then
             grep -q "se vuelve a probar la GPU" "$D" || { echo "::error::no reintentó la GPU"; exit 1; }
             grep -Eq '"force_cpu":\s*false' "$G" || { echo "::error::el reintento no quitó el modo CPU"; exit 1; }
-            grep -Eq '"probation":\s*false' "$G" || { echo "::error::la prueba de la GPU no se dio por superada al pintar"; exit 1; }
-            echo "reintento OK: GPU probada y modo CPU retirado"
+            # Que la prueba quede superada se mira en linux-ventana-vacia: en un contenedor se pinta por CPU, no hay GPU que probar.
+            echo "reintento OK: modo CPU retirado"
           fi
 
       - name: Guardar logs
@@ -318,6 +318,79 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: graficos-gpu-forzada
+          path: salida/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Ventana vacía con la interfaz corriendo (visto en KDE Wayland con la 0.10.19): WebKit trabaja, el frontend llama a
+  # ui_ready, pero nada llega a la ventana. Se simula anulando el repintado de GTK con una librería precargada. El launcher
+  # tiene que leer sus píxeles (paint_probe.rs), fijar CPU y verse en el arranque siguiente. Necesita la 0.10.21 o posterior.
+  # Se le enseña un fabricante de PC normal porque en máquinas virtuales elige CPU de entrada y no habría nada que probar.
+  linux-ventana-vacia:
+    needs: version
+    name: Linux gráficos (ventana vacía → CPU)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Dependencias
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            xvfb openbox dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 fonts-dejavu-core gcc >/dev/null
+          cat > /tmp/sin_repintado.c <<'C'
+          void gtk_widget_queue_draw(void *w) { (void)w; }
+          void gtk_widget_queue_draw_area(void *w, int x, int y, int a, int b) { (void)w; (void)x; (void)y; (void)a; (void)b; }
+          void gtk_widget_queue_draw_region(void *w, const void *r) { (void)w; (void)r; }
+          C
+          gcc -shared -fPIC -o /tmp/sin_repintado.so /tmp/sin_repintado.c
+          echo "Micro-Star International" > /tmp/vendor
+          sudo mount --bind /tmp/vendor /sys/class/dmi/id/sys_vendor
+
+      - name: Bajar y extraer el AppImage
+        run: |
+          set -e
+          V="${{ needs.version.outputs.v }}"
+          curl -fsSL -o app.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/Ethernal.Client_${V}_amd64.AppImage"
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract >/dev/null
+
+      - name: Detecta la ventana vacía y baja a CPU
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/salida"
+          Xvfb :99 -screen 0 1400x820x24 >/dev/null 2>&1 &
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1; sleep 2
+          openbox >/dev/null 2>&1 &
+          sleep 1
+          arranque() { # arranque <etiqueta> <librería precargada o vacío>
+            D="$HOME/.local/share/ethernalclient"; mkdir -p "$D"; : > "$D/debug.log"
+            (cd squashfs-root && LD_PRELOAD="$2" exec setsid dbus-run-session -- ./AppRun) > "$GITHUB_WORKSPACE/salida/$1.log" 2>&1 &
+            P=$!; sleep 25
+            import -display :99 -window root "$GITHUB_WORKSPACE/salida/$1.png"
+            kill -TERM -- -$P 2>/dev/null; sleep 2; kill -KILL -- -$P 2>/dev/null || true
+            cp "$D/debug.log" "$GITHUB_WORKSPACE/salida/$1.debug.log"; cp "$D/graphics.json" "$GITHUB_WORKSPACE/salida/$1.json"
+            grep -E "\[webkit\]|\[graphics\]" "$D/debug.log" || true
+          }
+          falla() { echo "::error::$1"; exit 1; }
+          S="$GITHUB_WORKSPACE/salida"
+          # Los dos parten de un equipo fijado en CPU por una versión antigua: toca reintentar la GPU una vez.
+          nuevo() { export HOME="$(mktemp -d)"; mkdir -p "$HOME/.local/share/ethernalclient"
+            printf '{"pending_boot":false,"failed_gpu_boots":0,"force_cpu":true}' > "$HOME/.local/share/ethernalclient/graphics.json"; }
+          nuevo; arranque sano ""
+          grep -q "la ventana pinta con GPU" "$S/sano.debug.log" || falla "un equipo sano no pasó la comprobación"
+          grep -Eq '"force_cpu":\s*false' "$S/sano.json" || falla "un equipo sano acabó en CPU"
+          grep -Eq '"probation":\s*false' "$S/sano.json" || falla "la prueba de la GPU no se dio por superada"
+          nuevo; arranque vacia /tmp/sin_repintado.so
+          grep -Eq '"force_cpu":\s*true' "$S/vacia.json" || falla "con la ventana vacía no fijó compositing por CPU"
+          arranque despues ""
+          grep -q "compositing por CPU ACTIVADO" "$S/despues.debug.log" || falla "el arranque siguiente no fue por CPU"
+          sd=$(convert "$S/despues.png" -colorspace Gray -format "%[fx:standard_deviation]" info:)
+          awk -v s="$sd" 'BEGIN { exit !(s > 0.03) }' || falla "el arranque por CPU tampoco se ve (contraste $sd)"
+          echo "ventana vacía detectada y resuelta en el arranque siguiente"
+
+      - name: Guardar capturas y logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: graficos-ventana-vacia
           path: salida/
           retention-days: 7
           if-no-files-found: ignore

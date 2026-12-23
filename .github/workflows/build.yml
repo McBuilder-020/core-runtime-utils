@@ -49,6 +49,9 @@ jobs:
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "El Release v$V ya existe: se mueve su tag a $GITHUB_SHA y los builds reemplazan sus ficheros"
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/v$V" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            # El Release guarda aparte su commit (target). Si se queda en el viejo y este push cambió un workflow,
+            # GitHub rechaza la subida de ficheros con "Resource not accessible by integration".
+            gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" >/dev/null
           else
             gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$V" --notes "Ethernal Client v$V"
           fi

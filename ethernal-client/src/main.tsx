@@ -109,19 +109,24 @@ initRenderProfile().finally(() => {
     </React.StrictMode>,
   );
 
-  // Prueba de vida del render: avisa al backend de que la UI SE VE.
+  // Prueba de vida del render: avisa al backend de que la UI ha arrancado.
   //
   // De esto depende que el launcher siga usando la GPU en Linux: si esta llamada
   // no llega, el backend entiende que ese arranque se quedó en pantalla negra
   // (bug del handshake EGL de webkit2gtk) y baja a compositing por CPU en los
-  // siguientes. Dos rAF para que sea DESPUÉS de pintar de verdad, no solo
-  // después de montar el árbol de React.
+  // siguientes. Dos rAF para que sea DESPUÉS de pintar, no solo después de montar
+  // el árbol de React.
+  //
+  // Que llegue NO prueba que se vea: en WebKitGTK el rAF corre aunque la ventana
+  // esté en negro. Por eso después verifyPaint() lee los píxeles de la ventana.
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       import('@tauri-apps/api/core')
         .then(async ({ invoke }) => {
           const paintMs = performance.now(); // primer fotograma visible desde que arrancó el WebView
           await invoke('ui_ready');
+          const { verifyPaint } = await import('./utils/paintProbe');
+          if (await verifyPaint() === 'blank') return; // no se ve nada: no informar de que pintó
           // Informe gráfico (panel «Gráficos» del admin): unos segundos después, para no competir con el arranque.
           setTimeout(() => {
             import('./utils/graphicsReport')

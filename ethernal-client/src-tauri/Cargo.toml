@@ -1,6 +1,6 @@
 [package]
 name = "ethernal-client"
-version = "0.10.20"
+version = "0.10.21"
 description = "Cliente oficial para entrar a los eventos de ethernal studio en minecraft"
 authors = ["Victor Serrano(LaterVICTOR)", "Thiago Solo(shimonsolo)", "Victor Cisneros(Tcborder)"]
 edition = "2021"
@@ -60,6 +60,10 @@ futures-util = "0.3"
 
 
 rand = "0.8"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Leer los píxeles de la ventana (paint_probe.rs). La misma versión que ya trae Tauri.
+gtk = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 # Para aplicar DwmSetWindowAttribute (dark title bar + Acrylic backdrop) a la

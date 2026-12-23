@@ -19,7 +19,10 @@
 //!
 //! 1. Al arrancar se marca `pending_boot = true` en disco.
 //! 2. Cuando el frontend pinta su primer fotograma llama a `ui_ready`, que lo
-//!    borra. Si el launcher se ve, esa llamada llega siempre.
+//!    borra. Si el launcher se ve, esa llamada llega siempre. Al revés NO vale:
+//!    puede llegar con la ventana en negro, así que `paint_probe` lee después los
+//!    píxeles de la ventana. Si no hay nada, se fija CPU sin esperar a un segundo
+//!    fallo (`mark_blank`): ahí no hay duda que resolver.
 //! 3. Si al arrancar encontramos el `pending_boot` del arranque ANTERIOR sin
 //!    borrar, es que aquella vez no llegó a pintar. Se cuenta el fallo, y a los
 //!    dos seguidos se pasa a CPU compositing de forma permanente.
@@ -144,16 +147,40 @@ pub fn begin_boot() -> bool {
     state.force_cpu
 }
 
-/// El frontend ya pintó: se limpia la marca y se olvidan los fallos.
+/// El frontend arrancó: se limpia la marca y se olvidan los fallos. NO da por superada la prueba de la GPU
+/// (`probation`): eso solo lo hace `mark_paint_verified`, que ha visto los píxeles.
 pub fn mark_ui_ready() {
     let mut state = load();
-    if !state.pending_boot && state.failed_gpu_boots == 0 && !state.probation {
+    if !state.pending_boot && state.failed_gpu_boots == 0 {
         return; // ya estaba limpio, no reescribimos el archivo en cada render
     }
     state.pending_boot = false;
     state.failed_gpu_boots = 0;
-    state.probation = false; // la GPU funcionó en la prueba
     save(&state);
+}
+
+/// `paint_probe` vio los píxeles en la ventana: la GPU funciona en este equipo.
+pub fn mark_paint_verified() {
+    let mut state = load();
+    if state.probation {
+        state.probation = false;
+        save(&state);
+    }
+}
+
+/// `paint_probe` leyó la ventana y no hay nada pintado: los próximos arranques van por CPU.
+pub fn mark_blank() {
+    let mut state = load();
+    apply_blank(&mut state, now_secs());
+    save(&state);
+}
+
+fn apply_blank(state: &mut GraphicsState, now: u64) {
+    state.pending_boot = false;
+    state.failed_gpu_boots += 1;
+    state.force_cpu = true;
+    state.forced_at = now;
+    state.probation = false;
 }
 
 /// Vuelve a intentar la GPU (para un botón de "restablecer" en ajustes).
@@ -221,5 +248,15 @@ mod tests {
         s.probation = false;
         apply_boot(&mut s, false, 101 * DAY);
         assert!(!s.force_cpu && !s.probation);
+    }
+
+    #[test]
+    fn ventana_vacia_fija_cpu_a_la_primera_y_se_mantiene() {
+        let mut s = GraphicsState::default();
+        apply_blank(&mut s, 50 * DAY);
+        assert!(s.force_cpu && !s.probation && s.forced_at == 50 * DAY);
+        // El siguiente arranque ve el fallo anotado por boot_probe: sigue en CPU, sin reintentar la GPU todavía.
+        apply_boot(&mut s, true, 50 * DAY + 60);
+        assert!(s.force_cpu && !s.probation && s.forced_at == 50 * DAY);
     }
 }

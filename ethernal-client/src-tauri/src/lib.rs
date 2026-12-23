@@ -29,6 +29,7 @@ mod fabric_detector;
 mod graphics_state;
 mod graphics_report;
 mod boot_probe;
+mod paint_probe;
 // use fabric_detector::{ModAnalyzer, ModAnalysisResult}; // Comentado temporalmente hasta que se usen
 mod launch;
 mod capture_metadata;
@@ -9490,6 +9491,18 @@ fn ui_ready() {
     boot_probe::mark_painted();
 }
 
+/// ¿Se ve en la ventana la marca de color que acaba de poner el frontend? Ver `paint_probe`.
+#[tauri::command]
+fn paint_probe(window: tauri::WebviewWindow, color: [u8; 3]) -> &'static str {
+    #[cfg(target_os = "linux")]
+    return paint_probe::check(window, color);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, color);
+        "skip"
+    }
+}
+
 /// Informe gráfico del arranque que ya se ve, con lo que ve el WebView (WebGL, pantalla). Ver `graphics_report`.
 #[tauri::command]
 async fn report_graphics(info: serde_json::Value) {
@@ -9777,6 +9790,7 @@ pub fn run() {
                         let msg = "[webkit] compositing por GPU (se comprobará que pinta; si no, el próximo arranque baja a CPU)";
                         println!("[linux/webkit] {}", msg);
                         linux_debug::log(msg);
+                        paint_probe::enable();
                         None
                     }
                 }
@@ -9864,6 +9878,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_render_profile,
             ui_ready,
+            paint_probe,
             report_graphics,
             reset_graphics_state,
             greet,

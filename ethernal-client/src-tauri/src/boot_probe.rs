@@ -98,6 +98,15 @@ pub fn mark_painted() {
     save(&Probe { pending: false, boot_at: 0, alive_at: 0 });
 }
 
+/// El frontend arrancó pero la ventana está vacía (`paint_probe`): se anota como fallo, así el próximo arranque lo
+/// cuenta e informa al panel igual que una pantalla negra de las de siempre.
+#[cfg(target_os = "linux")]
+pub fn mark_blank() {
+    PAINTED.store(true, Ordering::SeqCst); // que el hilo de latidos no pise esta marca
+    let t = now();
+    save(&Probe { pending: true, boot_at: t.saturating_sub(MIN_ALIVE_SECS), alive_at: t });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
