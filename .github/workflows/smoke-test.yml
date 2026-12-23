@@ -7,65 +7,68 @@ permissions: { contents: read }
 env: { ETH_GRAPHICS_REPORT: "0" }
 jobs:
   medir:
-    name: ${{ matrix.v }} ${{ matrix.modo }} ${{ matrix.escritorio }}
+    name: ${{ matrix.n }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { v: "0.10.19", modo: gpu, escritorio: xvfb }
-          - { v: "0.10.19", modo: cpu, escritorio: xvfb }
-          - { v: "0.10.21", modo: gpu, escritorio: xvfb }
-          - { v: "0.10.21", modo: cpu, escritorio: xvfb }
-          - { v: "0.10.21", modo: gpu, escritorio: kwin }
-          - { v: "0.10.21", modo: cpu, escritorio: kwin }
-    container: { image: "archlinux:latest", options: "--privileged --cpus 4 --shm-size 1g" }
+          - { n: arch-21, v: "0.10.21", img: "archlinux:latest" }
+          - { n: arch-21-sin-volcado, v: "0.10.21", img: "archlinux:latest", core: "0" }
+          - { n: arch-19, v: "0.10.19", img: "archlinux:latest" }
+          - { n: arch-21-plugins-sistema, v: "0.10.21", img: "archlinux:latest", gst: "/usr/lib/gstreamer-1.0" }
+          - { n: ubuntu22-21-con-plugins, v: "0.10.21", img: "ubuntu:22.04", plug: "si" }
+          - { n: ubuntu22-21-sin-plugins, v: "0.10.21", img: "ubuntu:22.04" }
+    container: { image: "${{ matrix.img }}", options: "--privileged --cpus 4 --shm-size 1g" }
     steps:
-      - uses: actions/checkout@v4
       - name: Dependencias
+        shell: bash
         run: |
-          pacman -Syu --noconfirm --needed curl ca-certificates xorg-server-xvfb xorg-xwayland dbus imagemagick mesa gtk3 ttf-dejavu fontconfig file procps-ng gawk xdotool kwin gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav xclip >/dev/null 2>&1
-          pacman -Q kwin xorg-xwayland mesa | tr '\n' ' '; uname -r
+          if command -v pacman >/dev/null; then
+            pacman -Syu --noconfirm --needed git curl ca-certificates xorg-server-xvfb dbus imagemagick mesa gtk3 ttf-dejavu fontconfig file procps-ng gawk xdotool gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav gdb >/dev/null 2>&1
+          else
+            apt-get update -qq; P=""; [ "${{ matrix.plug }}" = si ] && P="gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git curl ca-certificates xvfb xauth dbus dbus-x11 imagemagick libgl1 libegl1 libgl1-mesa-dri libgtk-3-0 fonts-dejavu-core fontconfig file procps gawk xdotool gdb $P >/dev/null 2>&1
+          fi
+      - uses: actions/checkout@v4
       - name: AppImage
         run: |
           curl -fsSL -o app.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v${{ matrix.v }}/Ethernal.Client_${{ matrix.v }}_amd64.AppImage"
           chmod +x app.AppImage; ./app.AppImage --appimage-extract >/dev/null; rm app.AppImage
-          echo "binarios propios:"; ls squashfs-root/usr/bin | head -40
+          find squashfs-root -path "*gstreamer*" | head -20; echo "plugins GStreamer propios: $(find squashfs-root -name 'libgst*.so' | wc -l)"
+          strings -a $(find squashfs-root -name "libgstreamer-1.0.so*" | head -1) | grep -E "^/usr/.*gstreamer-1.0" | head -3 || true
       - name: Medir
         shell: bash
-        timeout-minutes: 9
+        timeout-minutes: 7
         run: |
-          rm -f /.dockerenv; echo "ASUSTeK" > /tmp/vend; mount --bind /tmp/vend /sys/class/dmi/id/sys_vendor && cat /sys/class/dmi/id/sys_vendor
-          setcap -r $(readlink -f /usr/bin/kwin_wayland) 2>/dev/null || true
-          mkdir -p salida; export HOME=$(mktemp -d); useradd -m prueba 2>/dev/null || true
-          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
-          mkdir falso; printf '#!/bin/bash\necho "$(date +%%T) $0 $* LD=$LD_LIBRARY_PATH" >> "%s"\n' "$PWD/salida/abridor.txt" > falso/xdg-open; chmod +x falso/xdg-open; export PATH=$PWD/falso:$PATH
-          [ "${{ matrix.modo }}" = cpu ] && export WEBKIT_DISABLE_COMPOSITING_MODE=1
+          rm -f /.dockerenv; echo "ASUSTeK" > /tmp/vend; mount --bind /tmp/vend /sys/class/dmi/id/sys_vendor
+          echo "127.0.0.1 api.ethernalstudios.com" >> /etc/hosts
+          mkdir -p salida /tmp/cores; chmod 777 /tmp/cores; echo "/tmp/cores/%e.%p" > /proc/sys/kernel/core_pattern
+          ulimit -c ${{ matrix.core || 'unlimited' }}; echo "limite de volcado: $(ulimit -c)"
+          export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          [ -n "${{ matrix.gst }}" ] && export GST_PLUGIN_SYSTEM_PATH_1_0="${{ matrix.gst }}"
           eval $(dbus-launch --sh-syntax)
-          if [ "${{ matrix.escritorio }}" = kwin ]; then
-            KWIN_COMPOSE=O2ES LIBGL_ALWAYS_SOFTWARE=1 kwin_wayland --virtual --xwayland --width 1920 --height 1080 --no-lockscreen > salida/kwin.log 2>&1 &
-            for i in $(seq 1 20); do D=$(ls /tmp/.X11-unix 2>/dev/null | head -1); [ -n "$D" ] && break; sleep 1; done
-            export DISPLAY=:${D#X}; export XAUTHORITY=$(ls $XDG_RUNTIME_DIR/xauth_* 2>/dev/null | head -1)
-            echo "pantalla $DISPLAY"; tail -3 salida/kwin.log
-          else Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 & export DISPLAY=:99; sleep 2; fi
+          Xvfb :99 -screen 0 1920x1080x24 >/dev/null 2>&1 & export DISPLAY=:99; sleep 2
           bash .github/medir/grabar.sh > salida/grabadora.txt 2>&1 & G=$!
-          sleep 8
+          sleep 5
           (cd squashfs-root && exec ./AppRun) > salida/launcher.log 2>&1 & L=$!
-          foto() { magick import -window root salida/$1.png 2>/dev/null || true; }
-          sleep 9; foto a-idioma; W=$(xdotool search --name "Ethernal Client" | tail -1); eval $(xdotool getwindowgeometry --shell $W); echo "ventana $X,$Y ${WIDTH}x$HEIGHT"
+          I=$(command -v magick || true); foto() { $I import -window root salida/$1.png 2>/dev/null || true; }
+          sleep 9; W=$(xdotool search --name "Ethernal Client" | tail -1); eval $(xdotool getwindowgeometry --shell $W)
           pulsa() { xdotool mousemove $((X+$1)) $((Y+$2)); sleep 0.4; xdotool click 1; }
-          pulsa 640 365; sleep 1; pulsa 640 568; sleep 6; foto b-login
-          echo "login desde $(date +%T)"; sleep 40; foto c-login40
-          pulsa $((WIDTH-188)) 435; echo "pulso entrar $(date +%T)"; sleep 5; foto d-entrar; sleep 40; foto e-final; echo "fin $(date +%T)"
-          kill -0 $L 2>/dev/null && echo "launcher vivo" || echo "::warning::launcher cerrado"
-          ipcs -m | tail -n +4 | awk '{n++; b+=$5} END{printf "memoria compartida SysV: %d trozos %d MB\n", n, b/1048576}'
-          du -sh /tmp /dev/shm 2>/dev/null
-          pkill -f squashfs-root || true; pkill -x ethernal-client || true; sleep 12
-          echo "vivos tras cerrar:"; ps -eo pid,comm,rss | grep -iE "webkit|ethernal|bigotes" || echo ninguno
-          kill -INT $G; sleep 1; kill -TERM $G 2>/dev/null; wait $G; echo "grabadora salio con $?"
-          cp $HOME/diagnostico* salida/ ; cp $HOME/.local/share/ethernalclient/{debug.log,graphics.json} salida/ 2>/dev/null || true
-          F=$(ls salida/diagnostico*); echo "medidas: $(grep -c '^###' $F)"; echo "== inicio"; head -30 $F
-          echo "== cada 20 s"; awk '/^###/{n++} n%6==0 && n>0' $F | grep -vE '^$|GRAFICA' | cut -c1-330
+          pulsa 640 365; sleep 1; pulsa 640 568; T0=$SECONDS; echo "login desde $(date +%T)"; sleep 3; foto b-login
+          cayo=no
+          while [ $((SECONDS-T0)) -lt 75 ]; do
+            if [ $cayo = no ] && { [ -n "$(ls /tmp/cores)" ] || ! pgrep WebKitWebProces >/dev/null; }; then cayo=si; TC=$SECONDS; echo "CAIDA del WebProcess a los $((SECONDS-T0)) s del login ($(date +%T))"; fi
+            if [ $cayo = si ] && ! pgrep WebKitWebProces >/dev/null; then echo "volcado terminado en $((SECONDS-TC)) s"; cayo=ya; fi
+            sleep 1
+          done
+          foto e-final; echo "estado final: caida=$cayo"; ls -lsh /tmp/cores
+          kill -INT $G; sleep 1; kill -TERM $G 2>/dev/null; wait $G
+          pkill -f squashfs-root || true
+          C=$(ls /tmp/cores/WebKit* 2>/dev/null | head -1)
+          if [ -n "$C" ]; then EXE=$(find squashfs-root -name WebKitWebProcess -type f | head -1); timeout 100 gdb -batch -ex "set sysroot" -ex bt "$EXE" "$C" 2>/dev/null | grep -E "^#|signal" | head -30 | cut -c1-240; fi
+          grep -iE "gst|NULL|CRITICAL|crash" salida/launcher.log | sort | uniq -c | head
+          cp $HOME/diagnostico* salida/; cp $HOME/.local/share/ethernalclient/{debug.log,graphics.json} salida/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "m-${{ matrix.v }}-${{ matrix.modo }}-${{ matrix.escritorio }}", path: salida/, retention-days: 3 }
+        with: { name: "${{ matrix.n }}", path: salida/, retention-days: 3 }
