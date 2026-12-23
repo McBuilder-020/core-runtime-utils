@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { n: bucle30, modo: gpu, casos: "p1080x30:22 man-p1080x30:22 final30:22 man-final30:22" }
-          - { n: bucle60, modo: gpu, casos: "p1440x60:22 man-p1440x60:22 man-p720x30:22" }
-          - { n: login, modo: gpu, casos: "man-login:40 man-p1080x60:22 lienzo:22" }
-          - { n: cpu, modo: cpu, casos: "man-p1440x60:22 man-p1080x30:22 lienzo:22" }
+          - { n: final-a, modo: gpu, casos: "man-login:11 man-login:11 man-login:11 man-login:11 man-login:11 man-login:11" }
+          - { n: final-b, modo: cpu, casos: "man-final30:11 man-final30:11 man-final30:11 man-final30:11 man-final30:11 man-final30:11" }
+          - { n: delante-a, modo: gpu, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
+          - { n: delante-b, modo: cpu, casos: "man-loginfs:40 man-loginfs:11 man-loginfs:11 man-loginfs:11" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -33,7 +33,7 @@ jobs:
       - name: Probar
         timeout-minutes: 6
         run: |
-          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk ffmpeg >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; bash .github/medir/casos.sh /w/squashfs-root ${{ matrix.modo }} ${{ matrix.casos }}'
+          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e CADA=3 -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk ffmpeg >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; bash .github/medir/casos.sh /w/squashfs-root ${{ matrix.modo }} ${{ matrix.casos }}'
           sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
