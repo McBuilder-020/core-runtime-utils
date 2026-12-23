@@ -2,30 +2,42 @@ name: Pruebas de humo
 on:
   workflow_dispatch:
     inputs:
-      version: { description: "run con el instalador", required: false, default: "51430255677" }
+      version: { description: "sin uso", required: false }
 permissions: { contents: read, actions: read }
 jobs:
-  probar:
-    name: login ${{ matrix.n }}
+  registro:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: appimage-prueba, path: w, run-id: "51430255677", github-token: "${{ github.token }}" }
+      - timeout-minutes: 6
+        run: |
+          mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
+          docker run --rm --privileged --shm-size 1g -e N=reg -e MODO=gpu -e SEG=36 -e GST_DEBUG='2,webkitmediaplayer:6,webkitwebsrc:5,queue2:4,playbin:4,GST_STATES:4' -e GST_DEBUG_NO_COLOR=1 -e GST_DEBUG_FILE=/s/gst-%p.log -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro archlinux:latest bash /m/prueba-login.sh 2>&1 | tail -8; ls -la s; gzip s/gst-*.log
+          sudo chmod -R a+r s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.n || 'gst' }}", path: s/, retention-days: 2 }
+  servidor:
+    name: ${{ matrix.n }}
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { n: arch-gpu, modo: gpu, img: "archlinux:latest" }
-          - { n: arch-cpu, modo: cpu, img: "archlinux:latest" }
-          - { n: fedora-gpu, modo: gpu, img: "fedora:latest" }
-          - { n: debian12-gpu, modo: gpu, img: "debian:12" }
-          - { n: ubuntu24-cpu, modo: cpu, img: "ubuntu:24.04" }
-          - { n: opensuse-gpu, modo: gpu, img: "opensuse/tumbleweed:latest" }
+          - { n: cerrar, cerrar: 1, trozo: 65536, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-p1080x30:11" }
+          - { n: de-golpe, cerrar: 1, trozo: 99999999, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-p1080x30:11" }
+          - { n: igual, cerrar: 0, trozo: 65536, casos: "man-loginfs:11 man-loginfs:11 man-loginfs:11 man-p1080x30:11" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: appimage-prueba, path: w, run-id: "${{ inputs.version }}", github-token: "${{ github.token }}" }
+        with: { name: appimage-prueba, path: w, run-id: "51430255677", github-token: "${{ github.token }}" }
       - timeout-minutes: 6
         run: |
           mkdir -p s; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null)
-          docker run --rm --privileged --shm-size 1g -e N=${{ matrix.n }} -e MODO=${{ matrix.modo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD/.github/medir:/m:ro ${{ matrix.img }} bash /m/prueba-login.sh 2>&1 | tee s/${{ matrix.n }}.txt; sudo chmod -R a+r s
+          docker run --rm --privileged --shm-size 1g -e CADA=3 -e CERRAR=${{ matrix.cerrar }} -e TROZO=${{ matrix.trozo }} -v $PWD/w:/w -v $PWD/s:/s -v $PWD:/repo:ro archlinux:latest bash -c 'pacman -Syu --noconfirm --needed gcc python xorg-server-xvfb dbus mesa libglvnd gtk3 ttf-dejavu imagemagick procps-ng gawk ffmpeg >/dev/null 2>&1; export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99; chmod 700 $XDG_RUNTIME_DIR; eval $(dbus-launch --sh-syntax); Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2; ulimit -c 0; cd /repo; export GST_PLUGIN_SYSTEM_PATH_1_0=/w/squashfs-root/usr/lib/gstreamer-1.0 GST_PLUGIN_SCANNER_1_0=/w/squashfs-root/usr/lib/gstreamer-1.0/gst-plugin-scanner WEBKIT_GST_DISABLE_GL_SINK=1; bash .github/medir/casos.sh /w/squashfs-root gpu ${{ matrix.casos }}'
+          sudo chmod -R a+r s
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "login-${{ matrix.n }}", path: s/, retention-days: 2 }
+        with: { name: "${{ matrix.n || 'gst' }}", path: s/, retention-days: 2 }

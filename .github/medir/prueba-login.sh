@@ -12,7 +12,7 @@ Xvfb :99 -screen 0 1366x800x24 >/dev/null 2>&1 & sleep 2
 W=$(xdotool search --name "Ethernal Client" | tail -1); eval $(xdotool getwindowgeometry --shell $W); I=$(command -v magick)
 for p in "640 365" "640 568"; do set -- $p; xdotool mousemove $((X+$1)) $((Y+$2)); sleep 0.5; xdotool click 1; sleep 1; done
 r="AGUANTA 60 s"; m=""; cpu=""
-for i in $(seq 1 60); do
+for i in $(seq 1 ${SEG:-60}); do
   T=$(date +%s%N); pgrep WebKitWebProces >/dev/null || { r="SE CAE a los $i s"; break; }
   $I import -window root /tmp/f.ppm 2>/dev/null; $I ${I:+convert} /tmp/f.ppm -crop 560x760+0+0 +repage -resize 25% /tmp/n.ppm 2>/dev/null || convert /tmp/f.ppm -crop 560x760+0+0 +repage -resize 25% /tmp/n.ppm
   h=$(md5sum < /tmp/n.ppm); [ "$h" = "$ant" ] && m="$m." || m="$m#"; ant=$h
