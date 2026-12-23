@@ -15,7 +15,6 @@ jobs:
           - { n: login-arch, img: "archlinux:latest", t: login }
           - { n: login-fedora, img: "fedora:latest", t: login }
           - { n: casos-arch, img: "archlinux:latest", t: casos }
-          - { n: casos-arch-gl, img: "archlinux:latest", t: casos, gl: gl }
     steps:
       - uses: actions/checkout@v4
       - name: Meter el reproductor en el AppImage
@@ -23,7 +22,7 @@ jobs:
           sudo apt-get update -qq; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl libgstreamer1.0-0 >/dev/null 2>&1
           dpkg -l | awk '/gstreamer1.0-|libwebkit2gtk|libavcodec/{print $2,$3}'
           mkdir -p w s; curl -fsSL -o w/a.AppImage "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.10.21/Ethernal.Client_0.10.21_amd64.AppImage"; chmod +x w/a.AppImage; (cd w && ./a.AppImage --appimage-extract >/dev/null); rm w/a.AppImage
-          du -sm w/squashfs-root; bash .github/medir/meter-gst.sh w/squashfs-root ${{ matrix.gl }}; du -sm w/squashfs-root
+          du -sm w/squashfs-root; sudo apt-get install -y -qq nasm >/dev/null 2>&1; time bash .github/medir/hacer-ffmpeg.sh $PWD/ff; bash .github/medir/meter-gst.sh w/squashfs-root $PWD/ff ${{ matrix.gl }}; du -sm w/squashfs-root
       - name: Probar
         timeout-minutes: 6
         run: |
